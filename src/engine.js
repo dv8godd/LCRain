@@ -10,7 +10,11 @@
    A drone voice is LCDrone's voice: five sources, filter and modulation, holding the voice's note.
    Every voice writes its own stereo pair, so the recorder gets one file per voice, plus one for the
    shared effects: sympathetic strings tuned to the scale, a ping-pong delay locked to the tempo, and
-   LCDrone's reverb, glitch, Wear, master filter and performance pads. */
+   LCDrone's reverb, glitch, Wear, master filter and performance pads.
+   The Perform page's pattern pads change how the patterns play while they are held: Fill makes every voice as
+   busy as it can be, Half time and Double time stretch or squeeze every grid, Drop mutes all but the lowest voice,
+   Hold stops Change from rewriting the note loops, Octave up raises everything, and Strum and Cascade play the
+   current chord across the voices, all at once or as a falling run. */
 const NV=Object.keys(VI).length,N=128,REC=16384,R_=n=>Array.from({length:n},(_,i)=>i);
 const TAB=4096,ST=new Float32Array(TAB+2);for(let i=0;i<TAB+2;i++)ST[i]=Math.sin(2*Math.PI*i/TAB);
 const sn=p=>{p=(p-Math.floor(p))*TAB;const i=p|0;return ST[i]+(ST[i+1]-ST[i])*(p-i)};
@@ -22,7 +26,7 @@ const saw=(p,d)=>2*p-1-blep(p,d),pow2=n=>{let s=1;while(s<n)s*=2;return s};
 /* repeat pitch in whole semitones, with a wide dead zone so the middle is exactly no change */
 const PST=x=>Math.abs(x-.5)<.04?0:Math.round((x-.5)*24);
 const on1=(x,on,u,d)=>on?Math.min(1,x+u):Math.max(0,x-d),ET=[.25,.5,.75,1,1.5,2,3,4];
-const OCT=[.25,.5,1.5,2,4],JUMP=[.5,2,1.5,.75,4/3,.25,4,.667];
+const JUMP=[.5,2,1.5,.75,4/3,.25,4,.667];
 const LUSH=[-1,-.62,-.23,.27,.58,1],LEN=[31.7,37.1,41.3,47.9,53.3,59.9,67.7,73.1];
 /* the page sends, for each voice, the pitch of every scale step from 24 below its note to 24 above */
 const SD=24,SW=2*SD+1,MAXS=32;
@@ -33,6 +37,10 @@ const hs=(s,i,n,k)=>{let x=Math.imul(s+0x9e3779b9|0,0x85ebca6b)^Math.imul(i+1,0x
 const euc=(p,n,h,r)=>h>0&&(((p+r)%n)*h)%n<h;
 /* purposes for hs, so each kind of choice draws from its own stream */
 const H_MUT=1,H_NEW=2,H_CH=3,H_VEL=4,H_DRIFT=5,H_RAT=6,H_RATN=7,H_FREE=8,H_INIT=9,H_MORPH=10,H_MOVE=11,H_FAV=12,H_FAV2=13;
+/* pattern pads, as bits of pp */
+const PP_FILL=1,PP_STRUM=2,PP_HALF=4,PP_DOUBLE=8,PP_DROP=16,PP_HOLD=32,PP_CASC=64,PP_OCT=128;
+/* Octave up's intervals as log2 of the frequency ratio; Strum's repeats and Cascade's steps in beats (0 is once, -1 a bar) */
+const OUP=[7/12,1,19/12,2],SREP=[0,-1,2,1,.5],CSTEP=[.5,1/3,.25,1/6,.125];
 /* the Tine's three modes, as a free-clamped bar vibrates, each dying away faster than the one below */
 const TR=[1,6.27,17.55],TD=[1,.22,.07];
 /* sixty decibels down in t seconds, per sample */
@@ -49,9 +57,12 @@ class Rain extends AudioWorkletProcessor{
  constructor(){super();
   this.tg=null;this.c=null;this.lf=new Float32Array(8);this.on=new Uint8Array(8);this.H=null;this.Hf=null;this.tf=null;this.mp=1;this.sym=null;
   this.gate=0;this.gateOn=0;this.beat=0;this.bps=1;this.ext=null;this.bend=0;this.bendT=0;this.man=0;this.mr=.5;this.mrc=0;this.fx=0;this.mmode=0;this.time=Math.random()*500;this.org=0;
+  /* pattern pads: which are held, the grid stretch, Octave up now and smoothed, each voice's Drop level, and when Strum and Cascade go again */
+  this.pp=0;this.tm=1;this.oupT=0;this.oup=0;this.dg=new Float32Array(8).fill(1);this.dgT=new Float32Array(8).fill(1);this.sdir=1;this.strumNext=0;this.cascEnd=0;
   /* per voice: drone state, pattern state, notes, the shaping filters, its stereo output and its peak */
   this.dv=R_(8).map(newDrone);
-  this.pv=R_(8).map(()=>({n:0,nb:0,q:[],u:new Float32Array(MAXS),uf:new Float32Array(MAXS),seed:-1,sf:-1,m:0,lp:Math.random(),r0:0,r1:0,lz3:[1,2,20],chao:0}));
+  this.pv=R_(8).map(()=>({n:0,nb:0,q:[],u:new Float32Array(MAXS),uf:new Float32Array(MAXS),seed:-1,sf:-1,m:0,lp:Math.random(),r0:0,r1:0,lz3:[1,2,20],chao:0,
+   /* for the step ring on the page: the pattern last played, the step it is on, and the step of the last note that sounded */st:8,h:0,r:0,pos:-1,lit:-1,litc:0}));
   this.notes=R_(8).map(()=>R_(NP).map(newNote));this.bz=R_(8).map(()=>new Float64Array(8));this.dc=R_(8).map(()=>new Float64Array(4));
   this.out=R_(8).map(()=>new Float32Array(N));this.pk=new Float32Array(8);this.bus=new Float64Array(8);this.quiet=new Uint8Array(8);
   this.pa=new Float32Array(N);this.pb=new Float32Array(N);this.vL=new Float32Array(N);this.vR=new Float32Array(N);
@@ -60,7 +71,7 @@ class Rain extends AudioWorkletProcessor{
   /* the mix: dry (m) and sent to the delay and reverb (s); I is the same pair going through the glitch effects */
   this.mL=new Float32Array(N);this.mR=new Float32Array(N);this.sL=new Float32Array(N);this.sR=new Float32Array(N);this.I=R_(4).map(()=>new Float32Array(N));
   this.stem=0;this.vs=R_(16).map(()=>new Float32Array(N));this.vo=R_(16).map(()=>new Float32Array(N));
-  this.initGlitch();this.pe=new Float64Array(8);this.gtE=1;this.rph=0;this.rf=1;this.csh=[0,0];this.ccnt=0;this.slz=[0,0];this.sei=0;this.seo=0;this.ri=-1;
+  this.initGlitch();this.pe=new Float64Array(8);this.csh=[0,0];this.ccnt=0;
   /* the delay holds up to six seconds, enough for a bar at 40 BPM */
   this.dn=pow2(6*SR);this.dL=new Float32Array(this.dn);this.dR=new Float32Array(this.dn);this.dw=0;this.dd=0;this.dz=[0,0];this.dh=[0,0];
   this.rn=pow2(.26*SR);this.rb=LEN.map(()=>new Float32Array(this.rn));this.rd=new Float64Array(8);this.rz=new Float64Array(8);this.rw=0;this.x=new Float64Array(8);
@@ -73,7 +84,7 @@ class Rain extends AudioWorkletProcessor{
  msg(m){
   if(m.p){if(!this.tg)this.c=Float64Array.from(m.p);this.tg=m.p;this.lf=m.lf;this.on=m.on;this.tf=m.tf||null;this.mp=m.mp==null?1:m.mp}
   if(m.H){this.H=m.H;this.Hf=m.Hf||null}
-  if(m.gate!=null)this.gateOn=m.gate;if(m.man!=null)this.man=m.man;if(m.mr!=null){if(m.mr!==this.mr)this.mrc=1;this.mr=m.mr}if(m.fx!=null)this.fx=m.fx;if(m.bend!=null)this.bendT=m.bend;
+  if(m.gate!=null)this.gateOn=m.gate;if(m.man!=null)this.man=m.man;if(m.mr!=null){if(m.mr!==this.mr)this.mrc=1;this.mr=m.mr}if(m.fx!=null)this.fx=m.fx;if(m.pp!=null)this.pads(m.pp);if(m.bend!=null)this.bendT=m.bend;
   if(m.clk!==undefined){this.ext=m.clk;if(m.clk){const d=m.clk.beat-this.beat;this.beat+=Math.abs(d)>.5?d:d*.3}}
   if(m.reset)this.reset(m.org);
   if(m.stems!=null&&!this.rec)this.setStems(m.stems);
@@ -86,6 +97,8 @@ class Rain extends AudioWorkletProcessor{
  G(k){return this.c[8*NV+GI[k]]}
  /* one voice's settings, smoothed: P(i,'level') */
  P(i,k){return this.c[i*NV+VI[k]]}
+ /* a shared setting as set, for the ones that pick from a list */
+ GT(k){return this.tg[8*NV+GI[k]]}
  /* one voice's settings as set, for the ones that count steps */
  T(i,k){return this.tg[i*NV+VI[k]]}
  rnd(){let x=this.seed;x^=x<<13;x^=x>>>17;x^=x<<5;this.seed=x>>>0;return this.seed/4294967296*2-1}
@@ -93,7 +106,7 @@ class Rain extends AudioWorkletProcessor{
  /* starts note o on voice i: lp is its pitch as log2 of the frequency, v the velocity, m the voice's modulation now */
  pluck(o,i,lp,v,m){
   const P=k=>this.P(i,k),dr=P('drift')*this.G('gdrift')*16*(Math.random()*2-1);
-  const f=cl(Math.pow(2,lp+(P('fine')+this.bend*200+dr+m*P('mPitch')*100)/1200),FMIN,SR*.3);
+  const f=cl(Math.pow(2,lp+this.oupT+(P('fine')+this.bend*200+dr+m*P('mPitch')*100)/1200),FMIN,SR*.3);
   const tone=cl(P('timbre')+m*P('mTimbre')*.5,0,1),dec=Math.max(.02,P('sdec')),pick=P('pick'),h=cl(pick*.6+v*.4,0,1),q=x=>x<.002?0:x;
   o.on=1;o.age=0;o.vel=v;o.f=f;o.wS=q(P('pure'));o.wT=q(P('warm'));o.wG=q(P('lush'));o.wA=q(P('dark'));o.wB=q(P('broken'));
   /* Spread places each note a little differently */
@@ -157,7 +170,7 @@ class Rain extends AudioWorkletProcessor{
  /* every pattern starts again from its first step on the next beat, or on beat org */
  reset(org){this.org=org!=null?org:Math.ceil(this.beat+.05);for(const v of this.pv){v.n=0;v.nb=this.org;v.q.length=0;v.seed=v.sf=-1}}
  /* the first grid line of voice i at or after beat b, and the step number it falls on */
- snap(i,v,b){const len=this.T(i,'grid');if(len>0){const m=Math.max(0,Math.ceil((b-this.org)/len-1e-6));v.nb=this.org+m*len;v.n=m}else{v.nb=Math.max(b,this.org)}}
+ snap(i,v,b){const len=this.T(i,'grid')*this.tm;if(len>0){const m=Math.max(0,Math.ceil((b-this.org)/len-1e-6));v.nb=this.org+m*len;v.n=m}else{v.nb=Math.max(b,this.org)}}
  /* the random values the voice's notes come from, as they stand when the pattern starts */
  reseed(u,i,s){for(let p=0;p<MAXS;p++)u[p]=hs(s,i,p,H_INIT)}
  /* ---- harmony: a pack (H) holds a scene's scale and chord progression, worked out by the page.
@@ -168,8 +181,10 @@ class Rain extends AudioWorkletProcessor{
  /* the pack that sounds now, for things that can't choose note by note: the one being left until halfway through a morph */
  nowH(){return this.mp<.5&&this.Hf?this.Hf:this.H}
  /* the pattern settings of voice i from the scene it is heading to, or during a morph (f) from the one it is leaving */
- pat(i,v,f){const t=f?this.tf:this.tg,o=i*NV,q=k=>t[o+VI[k]],st=cl(Math.round(q('steps')),1,MAXS);
-  return{len:q('grid'),st,h:Math.min(st,Math.round(q('hits'))),r:Math.round(q('rot'))%st,s:Math.round(q('seed')),sh:Math.round(q('nshape')),span:q('span'),u:f?v.uf:v.u}}
+ pat(i,v,f){const t=f?this.tf:this.tg,o=i*NV,q=k=>t[o+VI[k]],st=cl(Math.round(q('steps')),1,MAXS);let h=Math.min(st,Math.round(q('hits')));
+  /* Fill adds hits until, at the top, every step is one */
+  const fa=this.pp&PP_FILL?this.G('xfill'):0;if(fa>0)h=Math.round(h+(st-h)*fa);
+  return{len:q('grid')*this.tm,st,h,r:Math.round(q('rot'))%st,s:Math.round(q('seed')),sh:Math.round(q('nshape')),span:q('span'),u:f?v.uf:v.u,fa}}
  /* voice i's note for pattern step pos with settings p: the Shape walks through the hits of the loop, each taking
     its next note from the random value stored at its step. Returns a scale step from the voice's note */
  note(i,p,pos,sl,cm){const sh=p.sh,cnt=cl(1+Math.round(p.span*3*sl),1,SW),mid=(cnt-1)>>1,u=p.u,n=p.st,h=p.h,r=p.r;
@@ -204,21 +219,21 @@ class Rain extends AudioWorkletProcessor{
   /* the clock jumped, or the pattern has fallen behind: carry on from the grid line after now */
   if(v.nb<b0-2||v.nb>b1+16)this.snap(i,v,b0);
   for(let guard=0;v.nb<b1&&guard<64;guard++){const B=v.nb,n=v.n,f=mo&&hs(0x2545f491,i,n,H_MORPH)>=this.mp,p=this.pat(i,v,f),s=p.s,len=p.len,pos=n%p.st;
-   const dur=len>0?len:.5*(.3+1.4*hs(s,i,n,H_FREE)),chg=this.P(i,'change');
+   const dur=len>0?len:.5*this.tm*(.3+1.4*hs(s,i,n,H_FREE)),chg=this.pp&PP_HOLD?0:this.P(i,'change');v.st=p.st;v.h=p.h;v.r=p.r;v.pos=pos;
    /* Change: each time the loop passes a step, it may draw that step a new random value (in both loops during a morph) */
    if(hs(sT,i,n,H_MUT)<chg)v.u[n%cl(Math.round(this.T(i,'steps')),1,MAXS)]=hs(sT,i,n,H_NEW);
    if(mo&&hs(v.sf,i,n,H_MUT)<chg)v.uf[n%cl(Math.round(this.tf[i*NV+VI.steps]),1,MAXS)]=hs(v.sf,i,n,H_NEW);
-   if(euc(pos,p.st,p.h,p.r)&&hs(s,i,n,H_CH)<this.P(i,'chance')){
+   if(euc(pos,p.st,p.h,p.r)&&hs(s,i,n,H_CH)<Math.max(this.P(i,'chance'),p.fa)){
     const lp=this.pitchOf(i,f&&this.Hf?this.Hf:this.H,p,pos,n,B),drift=cl(this.P(i,'tdrift'),0,1),onBeat=Math.abs(B-this.org-Math.round(B-this.org))<1e-6;
     let vel=cl((pos===0?1:onBeat?.82:.66)+(hs(s,i,n,H_VEL)-.5)*.3*drift,.2,1);
     /* Swing pushes every second grid step late; Drift adds a small random delay */
     let t=B;if(len>0&&Math.round((B-this.org)/len)%2===1)t+=cl(this.P(i,'swing'),0,1)*len*.5;
     t+=hs(s,i,n,H_DRIFT)*drift*dur*.3;
     /* Ratchet: the hit becomes a quick burst of two to four */
-    const rn=hs(s,i,n,H_RAT)<this.P(i,'ratch')?2+Math.floor(hs(s,i,n,H_RATN)*3):1;
-    for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,f:lp,v:vel*Math.pow(.8,j)})}
+    const rn=hs(s,i,n,H_RAT)<Math.max(this.P(i,'ratch'),p.fa*this.G('xfrat'))?2+Math.floor(hs(s,i,n,H_RATN)*3):1;
+    for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,f:lp,v:vel*Math.pow(.8,j),p:pos})}
    v.n=n+1;v.nb=len>0?this.org+(Math.floor((B-this.org)/len+1e-6)+1)*len:B+dur}
-  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play)out.push([e.f,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)])}else keep.push(e)}v.q=keep}
+  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play){out.push([e.f,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)]);v.lit=e.p??-1;v.litc++}}else keep.push(e)}v.q=keep}
   return out.sort((a,b)=>a[2]-b[2])}
  /* the voice's slow modulation, shared by both voice types: moves V.m toward the chosen shape at phase V.lp */
  wave(i,V,rate,bt){const lp=V.lp,h=(1-Math.cos(Math.PI*lp))/2,sh=this.P(i,'shape')*5,a=Math.min(4,sh|0),fr=sh-a;
@@ -265,7 +280,7 @@ class Rain extends AudioWorkletProcessor{
   const m=V.m*depth*(1-aud),dr_=P('drift')*this.G('gdrift')*16;
   const wob=(r,q)=>(Math.sin(T*r+s+q)+Math.sin(T*r*1.618+s*2.1+q*3))*.5;
   const tim=cl(P('timbre')+m*P('mTimbre')*.5,0,1);
-  const f=Math.pow(2,V.lf+(P('fine')+this.bend*200+dr_*wob(.23,0)+m*P('mPitch')*100)/1200),base=Math.min(.4,f/SR),det=P('detune');
+  const f=Math.pow(2,V.lf+this.oup+(P('fine')+this.bend*200+dr_*wob(.23,0)+m*P('mPitch')*100)/1200),base=Math.min(.4,f/SR),det=P('detune');
   const L=this.L,R=this.R,F=this.F;L.fill(0);R.fill(0);
   const fa=P('fm')*.95;if(fa>.001){for(let k=0;k<n;k++){V.fm+=base*2;if(V.fm>=1)V.fm-=1;F[k]=1+fa*sn(V.fm)}}else F.fill(1);
   const nb=P('nb'),nm=P('nbm'),Nb=this.out[(i+7)%8],nf=nb*(1-nm)*2.2,ring=nb*nm,AM=V.am;
@@ -316,9 +331,43 @@ class Rain extends AudioWorkletProcessor{
   const a=this.drone(i,dr),b=this.plucks(i,dr),VL=this.vs[i*2],VR=this.vs[i*2+1];
   if(!a&&!b){if(!this.quiet[i]){VL.fill(0);VR.fill(0);this.quiet[i]=1}this.bus[i]=this.P(i,'gsend');return 0}this.quiet[i]=0;
   const bus=this.P(i,'gsend'),snd=this.P(i,'send'),I=this.I;this.bus[i]=bus;let pk=0;
+  /* Drop fades the voice out quickly while it is held, and back in after */
+  const d0=this.dg[i],d1=d0+(this.dgT[i]-d0)*(1-Math.exp(-N/SR/.012)),dd=(d1-d0)/N;this.dg[i]=d1;
   for(let ch=0;ch<2;ch++){const Y=ch?R:L,VS=ch?VR:VL,M=ch?this.mR:this.mL,S=ch?this.sR:this.sL,GM=I[ch],GS=I[ch+2];
-   for(let k=0;k<N;k++){const y=Y[k];VS[k]=y;const yb=y*bus,yd=y-yb;M[k]+=yd;S[k]+=yd*snd;GM[k]+=yb;GS[k]+=yb*snd;const q=y<0?-y:y;if(q>pk)pk=q}}
+   for(let k=0;k<N;k++){const y=Y[k]*(d0+dd*k);VS[k]=y;const yb=y*bus,yd=y-yb;M[k]+=yd;S[k]+=yd*snd;GM[k]+=yb;GS[k]+=yb*snd;const q=y<0?-y:y;if(q>pk)pk=q}}
   return pk*2}
+ /* ---- pattern pads ---- */
+ /* a new set of held pattern pads: Strum and Cascade play as soon as they are pressed */
+ pads(m){const was=this.pp;this.pp=m;const on=b=>(m&b)&&!(was&b);
+  if(on(PP_STRUM)){this.strum();this.strumAfter()}
+  if(on(PP_CASC))this.cascade()}
+ /* a held Strum strums again on the next line of its grid, counted from where the patterns started */
+ strumAfter(){const r=this.strumRep();this.strumNext=r>0?this.org+(Math.floor((this.beat-this.org)/r+1e-6)+1)*r:Infinity}
+ /* how often a held Strum strums again, in beats; 0 is only once */
+ strumRep(){const r=SREP[Math.round(this.GT('xsrep')*4)];return r<0?(this.H?this.H.meter:4):r}
+ /* the pluck voices that are on, each with its chord tone nearest its own note, or the nearest at or below it shifted down
+    by so many scale steps (down). Returns [voice, pitch] pairs */
+ chordTones(down){const H=this.nowH();if(!H)return[];const cm=this.chordAt(H,this.beat).c.cm,o=[];
+  for(let i=0;i<8;i++){if(!this.on[i]||this.T(i,'vtype')>.5)continue;const b=i*SW+SD,at=d=>cm[b+cl(d,-SD,SD)];let d=0;
+   if(down==null){if(!at(0))for(let j=1;j<=SD;j++){if(at(-j)){d=-j;break}if(at(j)){d=j;break}}}
+   else{d=-down;while(d>-SD&&!at(d))d--}
+   o.push([i,H.lf[i]+H.st[b+cl(d,-SD,SD)]])}return o}
+ /* Strum: every pluck voice plays its nearest chord tone, one after another from the lowest up, the highest down, or turn about */
+ strum(){const l=this.chordTones();if(!l.length)return;const way=Math.round(this.GT('xsdir')*2),up=way===0||way===2&&this.sdir>0;if(way===2)this.sdir=-this.sdir;
+  l.sort((a,b)=>up?a[1]-b[1]:b[1]-a[1]);const gap=this.G('xstrum')*this.bps,vel=this.G('xpvel');
+  l.forEach(([i,f],k)=>this.pv[i].q.push({b:this.beat+k*gap,f,v:vel}))}
+ /* Cascade: a run through the voices from the highest to the lowest, each playing a chord tone at or below its note,
+    then again an octave lower for each extra octave of range. It can rise instead, or fall and rise */
+ cascade(){const H=this.nowH();if(!H)return;const passes=1+Math.round(this.GT('xcrng')*2),way=Math.round(this.GT('xcway')*2),step=CSTEP[Math.round(this.GT('xcasc')*4)],vel=this.G('xpvel');
+  let run=[];for(let p=0;p<passes;p++)run=run.concat(this.chordTones(p*H.sl).sort((a,b)=>b[1]-a[1]));if(!run.length)return;
+  if(way===1)run.reverse();else if(way===2)run=run.concat(run.slice(0,-1).reverse());
+  run.forEach(([i,f],k)=>this.pv[i].q.push({b:this.beat+k*step,f,v:vel*(1-.25*k/run.length)}));this.cascEnd=this.beat+run.length*step}
+ /* once a block: the grid stretch, Octave up, which voices Drop keeps, and held Strum and Cascade going again */
+ padTick(bt){const pp=this.pp;this.tm=(pp&PP_HALF?2:1)*(pp&PP_DOUBLE?.5:1);
+  this.oupT=pp&PP_OCT?OUP[Math.round(this.GT('xoup')*3)]:0;this.oup+=(this.oupT-this.oup)*(1-Math.exp(-bt/.04));
+  this.dgT.fill(1);if(pp&PP_DROP){const keep=1+Math.round(this.GT('xdrop')*2),l=R_(8).filter(i=>this.on[i]).sort((a,b)=>this.lf[a]-this.lf[b]);l.forEach((v,k)=>{if(k>=keep)this.dgT[v]=0})}
+  if(pp&PP_STRUM&&this.beat>=this.strumNext){this.strum();this.strumAfter()}
+  if(pp&PP_CASC&&this.beat>=this.cascEnd)this.cascade()}
  /* ---- glitch: LCDrone's, working on the dry mix, the send and (for separate files) every voice ---- */
  initGlitch(){const n=this.gn=pow2(5*SR);this.gb=[0,1,2,3].map(()=>new Float32Array(n));this.go=[0,1].map(()=>new Float32Array(n));
   this.gw=0;this.gs=0;this.gsi=0;this.gsr=1;this.ev=null;this.gx=0;this.tsp=1;this.lag=0;this.lg=1;this.rec2=0;this.hw=0;this.hl=0;this.hp2=0;this.hold=0;this.fzw=0;this.fzp=0;this.force=0;this.cnt2=0;this.held=new Float64Array(20);this.fdc=new Float64Array(20);this.gr=Array.from({length:6},(_,i)=>({p:0,t:0,len:0,s:1,q:i/6}));this.mst=0;this.act2=0;
@@ -328,16 +377,15 @@ class Rain extends AudioWorkletProcessor{
   if(type===1)E.s=-1;if(type===2)E.s=JUMP[Math.random()*(3+5*rnd)|0];return E}
  glitch(){
   const sr=SR,n=N,bt=n/sr,G=k=>this.c[8*NV+GI[k]],CN=this.stem?20:4,vs=this.vs,vo=this.vo,bs=this.bus,IN=this.IN||(this.IN=new Float64Array(20)),I=this.I,B=this.gb,O=this.go,GN=this.gn,gm=GN-1,spb=sr/this.bps,slice=G('gslice'),rnd=G('rnd'),lo=G('loose'),slen=cl(slice*spb,96,GN*.4)|0;
-  const chance=G('gchance'),crush=G('gcrush'),smear=G('gsmear'),tape=G('gtape'),fb=G('gfb'),mix=G('gmix'),hold=this.tg[8*NV+GI.ghold]>.5&&(this.hold||this.gate>.5&&this.gw>cl(4*spb,2000,GN*.7)),m1=this.man&1,m2=this.man&2,fx=this.fx,mode=m1?1:fx&1?2:fx&2?3:0,ml=cl(this.mr*spb,96,GN*.4)|0;
+  const chance=G('gchance'),crush=G('gcrush'),smear=G('gsmear'),tape=G('gtape'),fb=G('gfb'),mix=G('gmix'),hold=this.tg[8*NV+GI.ghold]>.5&&(this.hold||this.gate>.5&&this.gw>cl(4*spb,2000,GN*.7)),m1=this.man&1,m2=this.man&2,fx=this.fx,mode=m1?1:fx&1?2:0,ml=cl(this.mr*spb,96,GN*.4)|0;
   /* slice clock */
   const gp=this.beat/slice;if(lo<.02)this.gs=gp;else{this.gs+=bt*this.bps/slice*this.gsr;let d=gp-this.gs;d-=Math.round(d);this.gs+=d*(1-lo)*(1-lo)*Math.min(1,bt*6)}
   const si=Math.floor(this.gs),edge=si>this.gsi||this.gsi-si>1;if(edge){this.gsi=si;this.gsr=Math.pow(2,(Math.random()*2-1)*lo*1.6)}
   if(hold&&!this.hold){this.hw=this.gw;this.hl=cl(4*spb,2000,GN*.7)|0;this.hp2=0}this.hold=hold;
   const base=()=>(hold?this.hw-this.hl+this.hp2:this.gw-1)-this.lag;
-  /* pads that loop the last slice: stutter, reverse, octave */
-  if(mode&&(mode!==this.mmode||this.mrc)){const s=mode===1?1:mode===2?-1:OCT[Math.min(4,G('xoct')*5|0)];this.ev={type:0,start:base()-ml,len:ml,s,t:0,man:1,g:1}}
+  /* pads that loop the last slice: stutter and reverse */
+  if(mode&&(mode!==this.mmode||this.mrc)){const s=mode===1?1:-1;this.ev={type:0,start:base()-ml,len:ml,s,t:0,man:1,g:1}}
   else if(!mode&&this.mmode)this.ev=null;
-  else if(!mode&&fx&8){const sp=Math.floor(this.beat/this.mr);if(sp!==this.scs||!this.ev){this.scs=sp;const c=G('xscr');this.ev=Math.random()<.5+.5*c?this.event(Math.random()*(c>.5?4:3)|0,base()-(Math.random()*G('xsrch')*8|0)*ml,ml,c):null;this.evl=0}}
   else if(!mode&&(edge||this.force)){const w=[G('gstut'),G('grev'),G('gpit'),G('gdrop')],tot=w[0]+w[1]+w[2]+w[3];
    if(tot>.01&&(this.force||Math.random()<chance)){let q=Math.random()*tot,j=0;while(j<3&&(q-=w[j])>0)j++;this.ev=this.event(j,base(),slen,rnd);this.evl=this.force&&!edge?1:0}
    else if(edge){if(this.evl)this.evl=0;else this.ev=null}}
@@ -383,18 +431,17 @@ class Rain extends AudioWorkletProcessor{
   this.time+=bt;this.bend+=(this.bendT-this.bend)*a;
   const {mL,mR,sL,sR}=this,G=k=>c[8*NV+GI[k]];mL.fill(0);mR.fill(0);sL.fill(0);sR.fill(0);for(const b of this.I)b.fill(0);
   const bpm=this.ext?this.ext.bpm:G('tempo');this.bps=bpm/60;
+  this.padTick(bt);
   for(let i=0;i<8;i++){const p=this.voice(i);this.pk[i]=Math.max(p,this.pk[i]*.97)} /* meters fall slowly, so each pluck shows */
   this.beat+=bt*this.bps;
   this.glitch();
   const g0=this.gate;this.gate=this.gateOn?Math.min(1,g0+bt/4):Math.max(0,g0-bt/6);
   /* the gate feeds the effects too, so fading out leaves the reverb to ring */
   const e0=g0*g0,de=(this.gate*this.gate-e0)/n;
-  /* performance pads: one smoothed amount each. 0 gate, 1 dive, 2 echo send, 3 echo tail, 4 wash, 5 crush, 6 shred, 7 ring */
+  /* sound pads: one smoothed amount each. 1 dive, 2 echo send, 3 echo tail, 4 wash, 5 crush */
   const fx=this.fx,pe=this.pe,ef=(j,on,up,dn)=>{pe[j]+=((on?1:0)-pe[j])*(1-Math.exp(-bt/(on?up:dn)))};
-  ef(0,fx&4,.005,.02);pe[1]=on1(pe[1],fx&32,bt/G('xdive'),bt/.25);ef(2,fx&64,.01,.03);ef(3,fx&64,.01,1.5+G('xecho')*5);ef(4,fx&128,.15,.8);ef(5,fx&256,.004,.03);ef(6,fx&512,.004,.03);ef(7,fx&1024,.004,.03);
-  const gtD=G('xgate')*pe[0],gtW=G('xgw'),gtK=1-Math.exp(-1/(sr*(.0008+G('xgsm')*.03))),gtP=this.beat/this.mr,gtB=this.bps/this.mr/sr;
-  const cbits=Math.pow(2,1+G('xbits')*11),crt=1+G('xcrate')*G('xcrate')*60,shg=1+G('xshred')*G('xshred')*40,shk=1-Math.exp(-2*Math.PI*Math.min(.45,G('xstone')/sr)),rmx=G('xrmix');
-  {const rs=Math.floor(this.beat/this.mr);if(rs!==this.ri){this.ri=rs;const j=G('xrrnd');this.rf=Math.random()<j?Math.pow(2,(Math.random()*2-1)*3*j):1}}const rinc=G('xring')*this.rf/sr,hv=Math.max(pe[5],pe[6],pe[7]),plv=1-hv*(1-G('xlvl')),wsh=pe[4],thS=pe[2],thM=pe[3];
+  pe[1]=on1(pe[1],fx&32,bt/G('xdive'),bt/.25);ef(2,fx&64,.01,.03);ef(3,fx&64,.01,1.5+G('xecho')*5);ef(4,fx&128,.15,.8);ef(5,fx&256,.004,.03);
+  const cbits=Math.pow(2,1+G('xbits')*11),crt=1+G('xcrate')*G('xcrate')*60,hv=pe[5],plv=1-hv*(1-G('xlvl')),wsh=pe[4],thS=pe[2],thM=pe[3];
   /* delay: ping-pong, its time a division of the beat. Echo throw can pick its own division */
   const dm=this.dn-1,beats=thM>.01&&G('xetime')>.02?ET[Math.min(7,G('xetime')*8|0)]:this.tg[8*NV+GI.dtime],tgt=Math.min(this.dn-4,beats*60/bpm*sr);if(!this.dd)this.dd=tgt;const dd0=this.dd;this.dd+=(tgt-dd0)*(1-Math.exp(-bt/.25));const dst=(this.dd-dd0)/n;
   const dfb=Math.max(G('dfb'),G('xecho')*thM),dk=1-Math.exp(-2*Math.PI*Math.min(.4,G('dtone')/sr)),dmx=Math.max(G('dmix'),.8*thM);
@@ -438,12 +485,7 @@ class Rain extends AudioWorkletProcessor{
      if(Math.random()<wr_*wr_*.0006)this.wcr=(Math.random()*2-1)*.5*wr_;this.wcr*=.72;const hs_=wr_*wr_*(.006+.07*this.wfol)*e;
      const a=W[0][i&wn]*(1-f)+W[0][(i+1)&wn]*f,b=W[1][i&wn]*(1-f)+W[1][(i+1)&wn]*f;zz[0]+=(a-zz[0])*wk;zz[1]+=(b-zz[1])*wk;zz[2]+=(zz[0]-zz[2])*wk;zz[3]+=(zz[1]-zz[3])*wk;
      const y0=(zz[2]+(a-zz[2])*(1-wm))*this.wgs,y1=(zz[3]+(b-zz[3])*(1-wm))*this.wgs,cr=this.wcr*e;l=y0+(Math.random()-.5)*hs_*2+cr;r=y1+(Math.random()-.5)*hs_*2+cr*.6}this.ww++}
-   if(hv>.0005||pe[0]>.0005){
-    if(pe[5]>.0005){if(++this.ccnt>=crt){this.ccnt-=crt;this.csh[0]=Math.round(l*cbits)/cbits;this.csh[1]=Math.round(r*cbits)/cbits}l+=(this.csh[0]-l)*pe[5];r+=(this.csh[1]-r)*pe[5]}
-    if(pe[6]>.0005){const zz=this.slz;let a=Math.sin(l*shg),b=Math.sin(r*shg);a=a>.6?.6:a<-.6?-.6:a;b=b>.6?.6:b<-.6?-.6:b;zz[0]+=(a-zz[0])*shk;zz[1]+=(b-zz[1])*shk;/* match the shredded level to the level going in */const fk=.0004;this.sei+=(Math.abs(l)+Math.abs(r)-this.sei)*fk;this.seo+=(Math.abs(zz[0])+Math.abs(zz[1])-this.seo)*fk;const sgn=Math.min(1.2,this.sei/(this.seo+1e-5));l+=(zz[0]*sgn-l)*pe[6];r+=(zz[1]*sgn-r)*pe[6]}
-    if(pe[7]>.0005){this.rph+=rinc;if(this.rph>=1)this.rph-=1;const q=1-rmx*pe[7]+rmx*pe[7]*sn(this.rph)*1.6;l*=q;r*=q}
-    l*=plv;r*=plv;
-    if(pe[0]>.0005){const ph=(gtP+gtB*k)%1;this.gtE+=((ph<gtW?1:1-gtD)-this.gtE)*gtK;l*=this.gtE;r*=this.gtE}else this.gtE=1}
+   if(hv>.0005){if(++this.ccnt>=crt){this.ccnt-=crt;this.csh[0]=Math.round(l*cbits)/cbits;this.csh[1]=Math.round(r*cbits)/cbits}l+=(this.csh[0]-l)*hv;r+=(this.csh[1]-r)*hv;l*=plv;r*=plv}
    l=th(l*sg)*sn2;r=th(r*sg)*sn2;
    for(let ch=0;ch<2;ch++){const q=ch*4;let y=ch?r:l;const v3=y-z[q+1],v1=a1*z[q]+a2*v3,v2=z[q+1]+a2*z[q]+a3*v3;z[q]=2*v1-z[q];z[q+1]=2*v2-z[q+1];y=v2;hp[ch]+=(y-hp[ch])*hk;y-=hp[ch];hp[ch+2]+=(y-hp[ch+2])*hk;y-=hp[ch+2];y=.97*th(y*vol);if(ch)oR[k]=y;else oL[k]=y}
   }
@@ -451,7 +493,8 @@ class Rain extends AudioWorkletProcessor{
   if(this.rec){for(let k=0;k<n;k++){this.rec[this.rp*2]=oL[k];this.rec[this.rp*2+1]=oR[k];this.rp++}
    if(this.rp*2>=REC){const b=this.rec,s=this.sr_&&this.sr_.map((x,i)=>this.su[i]?x:null);this.newRec();this.port.postMessage({chunk:b,stems:s},[b.buffer,...(s||[]).filter(Boolean).map(x=>x.buffer)])}}
   /* the page's meters, morphs and journey all run on this message */
-  if(++this.cnt%12===0)this.port.postMessage({m:Array.from(this.pk),env:this.dv.map(v=>v.env),gate:this.gate,ch:this.H?this.H.slot[this.chordAt(this.H,this.beat).k]:-1,beat:this.beat,org:this.org,bps:this.bps,t:currentTime+N/SR});
+  if(++this.cnt%12===0)this.port.postMessage({m:Array.from(this.pk),env:this.dv.map(v=>v.env),gate:this.gate,ch:this.H?this.H.slot[this.chordAt(this.H,this.beat).k]:-1,beat:this.beat,org:this.org,bps:this.bps,t:currentTime+N/SR,
+   rg:this.pv.flatMap(v=>[v.st,v.h,v.r,v.pos,v.lit,v.litc])});
   return true}
 }
 registerProcessor('lcrain',Rain);
