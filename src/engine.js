@@ -1,18 +1,29 @@
 /* LCRain sound engine. VI / GI (parameter indexes) are injected above this code.
-   Eight pluck voices on one shared clock. Each voice blends two sounds with its Sound knob:
-   String, a Karplus-Strong plucked string, and Analog, saw and square through a resonant filter
-   with a fast envelope. Each voice can ring up to six notes at once, and runs its own generative
-   pattern: a Euclidean rhythm thinned by Chance and broken up by Ratchet, Swing and Drift, playing
-   notes from the shared scale chosen by Shape from a loop of random values that Change slowly
-   rewrites. Every random choice is a hash of the voice's seed and the step number, so a scene
-   starts and drifts the same way each time it plays. Each voice writes its own stereo pair, so the
-   recorder gets one stem per voice plus one for the shared effects (silent until the delay and
-   reverb arrive in space()). */
+   Eight voices on one shared clock, run as one AudioWorklet. A voice is either a Pluck or a Drone.
+   A pluck voice runs its own generative pattern: a Euclidean rhythm thinned by Chance and broken up by
+   Ratchet, Swing and Drift, playing notes from the shared scale chosen by Shape from a loop of random
+   values that Change slowly rewrites. Every pattern choice is a hash of the voice's seed and the step
+   number, so a scene starts and drifts the same way each time it plays. Each note blends five sounds:
+   String (a Karplus-Strong plucked string), Tine (tuned resonators struck by a click), Glass (two-operator
+   FM with an inharmonic ratio), Analog (saws and a square through a resonant filter) and Broken
+   (a crushed, detuned string that drops out and smears into noise). Up to six notes ring at once.
+   A drone voice is LCDrone's voice: five sources, filter and modulation, holding the voice's note.
+   Every voice writes its own stereo pair, so the recorder gets one file per voice, plus one for the
+   shared effects: sympathetic strings tuned to the scale, a ping-pong delay locked to the tempo, and
+   LCDrone's reverb, glitch, Wear, master filter and performance pads. */
 const NV=Object.keys(VI).length,N=128,REC=16384,R_=n=>Array.from({length:n},(_,i)=>i);
+const TAB=4096,ST=new Float32Array(TAB+2);for(let i=0;i<TAB+2;i++)ST[i]=Math.sin(2*Math.PI*i/TAB);
+const sn=p=>{p=(p-Math.floor(p))*TAB;const i=p|0;return ST[i]+(ST[i+1]-ST[i])*(p-i)};
 const th=x=>{if(x>3)return 1;if(x<-3)return -1;const q=x*x;return x*(27+q)/(27+9*q)};
 const SR=sampleRate,BL=4096,BM=BL-1,NP=6,FMIN=Math.max(25,SR/(BL-8)),cl=(x,a,b)=>x<a?a:x>b?b:x;
 /* smooths the corners of a saw or square so they don't alias */
 const blep=(t,d)=>{if(t<d){t/=d;return t+t-t*t-1}if(t>1-d){t=(t-1)/d;return t*t+t+t+1}return 0};
+const saw=(p,d)=>2*p-1-blep(p,d),pow2=n=>{let s=1;while(s<n)s*=2;return s};
+/* repeat pitch in whole semitones, with a wide dead zone so the middle is exactly no change */
+const PST=x=>Math.abs(x-.5)<.04?0:Math.round((x-.5)*24);
+const on1=(x,on,u,d)=>on?Math.min(1,x+u):Math.max(0,x-d),ET=[.25,.5,.75,1,1.5,2,3,4];
+const OCT=[.25,.5,1.5,2,4],JUMP=[.5,2,1.5,.75,4/3,.25,4,.667];
+const LUSH=[-1,-.62,-.23,.27,.58,1],LEN=[31.7,37.1,41.3,47.9,53.3,59.9,67.7,73.1];
 /* the page sends, for each voice, the pitch of every scale step from 24 below its note to 24 above */
 const SD=24,SW=2*SD+1,MAXS=32;
 /* a repeatable random number from 0 to 1 for seed s, voice i, step n and purpose k */
@@ -22,31 +33,55 @@ const hs=(s,i,n,k)=>{let x=Math.imul(s+0x9e3779b9|0,0x85ebca6b)^Math.imul(i+1,0x
 const euc=(p,n,h,r)=>h>0&&(((p+r)%n)*h)%n<h;
 /* purposes for hs, so each kind of choice draws from its own stream */
 const H_MUT=1,H_NEW=2,H_CH=3,H_VEL=4,H_DRIFT=5,H_RAT=6,H_RATN=7,H_FREE=8,H_INIT=9;
-const newNote=()=>({on:0,age:0,vel:0,wS:0,wA:0,f:0,
+/* the Tine's three modes, as a free-clamped bar vibrates, each dying away faster than the one below */
+const TR=[1,6.27,17.55],TD=[1,.22,.07];
+/* sixty decibels down in t seconds, per sample */
+const fall=t=>Math.pow(10,-3/(Math.max(.002,t)*SR));
+const newNote=()=>({on:0,age:0,vel:0,f:0,wS:0,wT:0,wG:0,wA:0,wB:0,gl:1,gr:1,
  /* string */ buf:new Float32Array(BL),w:0,n:0,a:0,ax:0,ay:0,s:.25,g:1,
- /* analog */ p1:0,p2:0,d1:0,d2:0,env:0,dk:1,fe:0,fk:1,c1:0,c2:0,ga:0,a1:0,a2:0,a3:0});
+ /* tine: for each mode its coefficient, its decay squared and its last two values; then the click */ tm:new Float64Array(12),tn:0,ck:0,ckk:1,ca:0,cf:.5,cz:0,
+ /* glass */ gp:0,gp2:0,gm:0,gd:0,gd2:0,gmd:0,ge:0,gek:1,gi:0,gik:1,
+ /* analog */ p1:0,p2:0,d1:0,d2:0,env:0,dk:1,fe:0,fk:1,c1:0,c2:0,a1:0,a2:0,a3:0,top:0,
+ /* broken */ bb:new Float32Array(BL),bw:0,bn:0,ba:0,bax:0,bay:0,bs:.3,bg:1,bq:64,bds:1,bc:0,bh:0,bgs:1,bgt:1,
+ /* sub and pick noise */ sp:0,sd:0,se:0,sek:1,ne:0,nek:1,nz:0});
+const newDrone=i=>({env:0,lf:null,lp:Math.random(),r0:Math.random()*2-1,r1:Math.random()*2-1,m:0,pu:new Float64Array(8).map(Math.random),wa:new Float64Array(3).map(Math.random),lu:new Float64Array(6).map(Math.random),da:new Float64Array(3),sub:0,fm:0,last:0,w:new Float64Array(7),gl:0,gr:0,lz:0,rz:0,n1:0,n2:0,f:new Float64Array(8),seed:i*7.31,dc:[0,0],am:new Float32Array(N),lz3:[1+i,2,20+i],chao:0,bm:1,bg:1,bgs:1,b1:0,b2:0,y1:0,y2:0});
 class Rain extends AudioWorkletProcessor{
  constructor(){super();
-  this.tg=null;this.c=null;this.lf=new Float32Array(8);this.on=new Uint8Array(8);this.st=null;
-  this.gate=0;this.gateOn=0;this.beat=0;this.bps=1;this.ext=null;this.bend=0;this.bendT=0;this.man=0;this.mr=.5;this.fx=0;
-  /* each voice writes its own stereo pair, so stems need no extra work */
-  this.vo=R_(8).map(()=>[new Float32Array(N),new Float32Array(N)]);this.pk=new Float32Array(8);
-  this.sp=[new Float32Array(N),new Float32Array(N)];
-  this.notes=R_(8).map(()=>R_(NP).map(newNote));this.dc=R_(8).map(()=>[0,0]);this.mono=new Float32Array(N);
-  this.seed=0x9e3779b9;this.cm=null;this.sl=7;this.org=0;
-  /* each voice's pattern: steps taken, beat of the next step, notes waiting to play, the loop of random values Change rewrites */
-  this.pv=R_(8).map(()=>({n:0,nb:0,len:.5,q:[],u:new Float32Array(MAXS),seed:-1}));
-  this.stem=0;this.rec=null;this.sr_=null;this.su=null;this.rp=0;this.cnt=0;
+  this.tg=null;this.c=null;this.lf=new Float32Array(8);this.on=new Uint8Array(8);this.st=null;this.cm=null;this.sl=7;this.sym=null;
+  this.gate=0;this.gateOn=0;this.beat=0;this.bps=1;this.ext=null;this.bend=0;this.bendT=0;this.man=0;this.mr=.5;this.mrc=0;this.fx=0;this.mmode=0;this.time=Math.random()*500;this.org=0;
+  /* per voice: drone state, pattern state, notes, the shaping filters, its stereo output and its peak */
+  this.dv=R_(8).map(newDrone);
+  this.pv=R_(8).map(()=>({n:0,nb:0,q:[],u:new Float32Array(MAXS),seed:-1,m:0,lp:Math.random(),r0:0,r1:0,lz3:[1,2,20],chao:0}));
+  this.notes=R_(8).map(()=>R_(NP).map(newNote));this.bz=R_(8).map(()=>new Float64Array(8));this.dc=R_(8).map(()=>new Float64Array(4));
+  this.out=R_(8).map(()=>new Float32Array(N));this.pk=new Float32Array(8);this.bus=new Float64Array(8);this.quiet=new Uint8Array(8);
+  this.pa=new Float32Array(N);this.pb=new Float32Array(N);this.vL=new Float32Array(N);this.vR=new Float32Array(N);
+  this.L=new Float32Array(N);this.R=new Float32Array(N);this.F=new Float32Array(N);this.A=new Float32Array(N);this.B=new Float32Array(N);
+  this.seed=0x9e3779b9;
+  /* the mix: dry (m) and sent to the delay and reverb (s); I is the same pair going through the glitch effects */
+  this.mL=new Float32Array(N);this.mR=new Float32Array(N);this.sL=new Float32Array(N);this.sR=new Float32Array(N);this.I=R_(4).map(()=>new Float32Array(N));
+  this.stem=0;this.vs=R_(16).map(()=>new Float32Array(N));this.vo=R_(16).map(()=>new Float32Array(N));
+  this.initGlitch();this.pe=new Float64Array(8);this.gtE=1;this.rph=0;this.rf=1;this.csh=[0,0];this.ccnt=0;this.slz=[0,0];this.sei=0;this.seo=0;this.ri=-1;
+  /* the delay holds up to six seconds, enough for a bar at 40 BPM */
+  this.dn=pow2(6*SR);this.dL=new Float32Array(this.dn);this.dR=new Float32Array(this.dn);this.dw=0;this.dd=0;this.dz=[0,0];this.dh=[0,0];
+  this.rn=pow2(.26*SR);this.rb=LEN.map(()=>new Float32Array(this.rn));this.rd=new Float64Array(8);this.rz=new Float64Array(8);this.rw=0;this.x=new Float64Array(8);
+  this.pn=pow2(.3*SR);this.pL=new Float32Array(this.pn);this.pR=new Float32Array(this.pn);this.pd=0;this.rdc=[0,0];
+  this.sb=new Float32Array(16384);this.sg=0;this.sz=0;this.fr=0;this.ms=new Float64Array(8);this.hp=new Float64Array(4);
+  /* sympathetic strings: up to twelve, each a delay line one period long that rings when the mix passes through its note */
+  this.yn=pow2(SR/40+4);this.yb=new Float32Array(12*this.yn);this.yd=new Int32Array(12);this.yf=new Float32Array(12);this.yg=new Float32Array(12);this.yz=new Float32Array(12);this.yc=0;this.yw=0;this.yE=0;
+  this.rec=null;this.sr_=null;this.su=null;this.rp=0;this.cnt=0;
   this.port.onmessage=e=>this.msg(e.data)}
  msg(m){
   if(m.p){if(!this.tg)this.c=Float64Array.from(m.p);this.tg=m.p;this.lf=m.lf;this.on=m.on}
-  if(m.st){this.st=m.st;this.cm=m.cm;this.sl=m.sl}if(m.gate!=null)this.gateOn=m.gate;if(m.man!=null)this.man=m.man;if(m.mr!=null)this.mr=m.mr;if(m.fx!=null)this.fx=m.fx;if(m.bend!=null)this.bendT=m.bend;
+  if(m.st){this.st=m.st;this.cm=m.cm;this.sl=m.sl}if(m.sym)this.sym=m.sym;
+  if(m.gate!=null)this.gateOn=m.gate;if(m.man!=null)this.man=m.man;if(m.mr!=null){if(m.mr!==this.mr)this.mrc=1;this.mr=m.mr}if(m.fx!=null)this.fx=m.fx;if(m.bend!=null)this.bendT=m.bend;
   if(m.clk!==undefined){this.ext=m.clk;if(m.clk){const d=m.clk.beat-this.beat;this.beat+=Math.abs(d)>.5?d:d*.3}}
   if(m.reset)this.reset(m.org);
-  if(m.stems!=null&&!this.rec)this.stem=m.stems?1:0;
+  if(m.stems!=null&&!this.rec)this.setStems(m.stems);
   if(m.rec===1)this.newRec();
   if(m.rec===0&&this.rec){const n=this.rp*2;this.port.postMessage({chunk:this.rec.slice(0,n),stems:this.sr_&&this.sr_.map((b,i)=>this.su[i]?b.slice(0,n):null),end:1});this.rec=this.sr_=null}}
  newRec(){this.rec=new Float32Array(REC);this.sr_=this.stem?R_(9).map(()=>new Float32Array(REC)):null;this.su=new Uint8Array(9);this.rp=0}
+ /* for separate files, each voice gets its own pair of glitch channels (4 to 19), so it breaks up exactly as it does in the mix */
+ setStems(on){this.stem=on?1:0;this.gb.length=4;this.go.length=2;if(on){for(let i=0;i<16;i++){this.gb.push(new Float32Array(this.gn));this.go.push(new Float32Array(this.gn))}}}
  /* shared settings, smoothed: G('tempo') */
  G(k){return this.c[8*NV+GI[k]]}
  /* one voice's settings, smoothed: P(i,'level') */
@@ -54,20 +89,71 @@ class Rain extends AudioWorkletProcessor{
  /* one voice's settings as set, for the ones that count steps */
  T(i,k){return this.tg[i*NV+VI[k]]}
  rnd(){let x=this.seed;x^=x<<13;x^=x>>>17;x^=x<<5;this.seed=x>>>0;return this.seed/4294967296*2-1}
- /* starts note o on voice i: d is the scale step from the voice's note, v the velocity */
- pluck(o,i,d,v){
-  const off=this.st?this.st[i*SW+SD+cl(d,-SD,SD)]:d/12,f=cl(Math.pow(2,this.lf[i]+off+(this.P(i,'fine')+this.bend*200)/1200),FMIN,SR*.3);
-  const tone=this.P(i,'timbre'),dec=this.P(i,'sdec'),ch=cl(this.P(i,'character'),0,1);
-  o.on=1;o.age=0;o.vel=v;o.f=f;o.wS=Math.cos(ch*Math.PI/2);o.wA=Math.sin(ch*Math.PI/2);if(o.wS<.002)o.wS=0;if(o.wA<.002)o.wA=0;
+ /* ---- pluck voices ---- */
+ /* starts note o on voice i: d is the scale step from the voice's note, v the velocity, m the voice's modulation now */
+ pluck(o,i,d,v,m){
+  const P=k=>this.P(i,k),dr=P('drift')*this.G('gdrift')*16*(Math.random()*2-1);
+  const off=this.st?this.st[i*SW+SD+cl(d,-SD,SD)]:d/12,f=cl(Math.pow(2,this.lf[i]+off+(P('fine')+this.bend*200+dr+m*P('mPitch')*100)/1200),FMIN,SR*.3);
+  const tone=cl(P('timbre')+m*P('mTimbre')*.5,0,1),dec=Math.max(.02,P('sdec')),pick=P('pick'),h=cl(pick*.6+v*.4,0,1),q=x=>x<.002?0:x;
+  o.on=1;o.age=0;o.vel=v;o.f=f;o.wS=q(P('pure'));o.wT=q(P('warm'));o.wG=q(P('lush'));o.wA=q(P('dark'));o.wB=q(P('broken'));
+  /* Spread places each note a little differently */
+  const pn=cl((Math.random()*2-1)*P('spread'),-1,1),an=(pn+1)*Math.PI/4;o.gl=Math.cos(an)*1.414;o.gr=Math.sin(an)*1.414;
   if(o.wS){/* the string: a delay line one period long, filled with a burst of filtered noise. Tone sets how much
-    each trip round the loop dulls it, Decay how fast it fades */
+    each trip round the loop dulls it, Decay how fast it fades, and Pick where along the string it is plucked */
    const s=.04+.46*(1-tone)*(1-tone),p=SR/f-s,n=Math.floor(p-.1),fr=p-n;o.n=n;o.s=s;o.a=(1-fr)/(1+fr);o.ax=o.ay=0;
-   o.g=Math.pow(10,-3/(Math.max(.02,dec)*f));const b=.08+.9*cl(tone*.6+v*.4,0,1);let e=0,m=0;const B=o.buf,w0=o.w;
-   for(let k=0;k<n;k++){e+=(this.rnd()-e)*b;B[(w0-n+k)&BM]=e;m+=e}m/=n;
-   const amp=v*(1.1-.5*b);for(let k=0;k<n;k++){const j=(w0-n+k)&BM;B[j]=(B[j]-m)*amp}}
+   o.g=Math.pow(10,-3/(dec*f));const b=.08+.9*cl(tone*.5+v*.3+pick*.2,0,1);let e=0,mm=0;const B=o.buf,w0=o.w;
+   for(let k=0;k<n;k++){e+=(this.rnd()-e)*b;B[(w0-n+k)&BM]=e}
+   /* plucking at a point takes away the overtones that have a still point there */
+   const pp=Math.max(1,Math.round(n*(.5-.46*h)));for(let k=n-1;k>=pp;k--){const j=(w0-n+k)&BM;B[j]-=B[(w0-n+k-pp)&BM]*.9}
+   for(let k=0;k<n;k++)mm+=B[(w0-n+k)&BM];mm/=n;const amp=v*(1.1-.5*b);for(let k=0;k<n;k++){const j=(w0-n+k)&BM;B[j]=(B[j]-mm)*amp}}
+  if(o.wT){/* the tine: three decaying sines, harder strikes bringing out the upper modes, and a short click */
+   const t=o.tm,hd=cl(h*.7+tone*.4,0,1),A=[1,.5*hd,.25*hd*hd];o.tn=0;
+   for(let j=0;j<3;j++){const fj=f*TR[j];if(fj>SR*.45)break;const w=2*Math.PI*fj/SR,r=fall(dec*TD[j]),q4=o.tn*4;t[q4]=2*r*Math.cos(w);t[q4+1]=r*r;t[q4+2]=0;t[q4+3]=-A[j]*.55*v*Math.sin(w)/r;o.tn++}
+   o.ck=1;o.ckk=fall(.004+.004*(1-hd));o.ca=.35*v*hd;o.cf=.15+.75*tone;o.cz=0}
+  if(o.wG){/* glass: a carrier and a slightly detuned twin, both moved by a modulator 3.5 times higher whose depth dies away first */
+   const r=f*3.5<SR*.4?3.5:1.5;o.gp=o.gp2=o.gm=0;o.gd=f/SR;o.gd2=f*1.0031/SR;o.gmd=f*r/SR;o.ge=v*.55;o.gek=fall(dec);o.gi=.3+4*cl(h*.6+tone*.5,0,1);o.gik=fall(dec*.22)}
   if(o.wA){/* the analog pluck: two saws a little apart plus a square, through a resonant filter that snaps shut */
-   const det=Math.pow(2,this.P(i,'detune')/1200);o.d1=f/SR;o.d2=f*det/SR;o.p1=Math.random();o.p2=Math.random();o.env=0;o.c1=o.c2=0;
-   o.dk=Math.pow(10,-3/(Math.max(.02,dec)*SR));o.fe=1;o.fk=Math.pow(10,-3/(Math.max(.015,dec*.35)*SR));o.top=150*Math.pow(80,tone)*(.4+.6*v)}}
+   const det=Math.pow(2,P('detune')/1200);o.d1=f/SR;o.d2=f*det/SR;o.p1=Math.random();o.p2=Math.random();o.env=0;o.c1=o.c2=0;
+   o.dk=fall(dec);o.fe=1;o.fk=fall(Math.max(.015,dec*.35));o.top=150*Math.pow(80,tone)*(.4+.6*v)*(.4+1.2*pick)*Math.pow(2,m*P('mCut')*3)}
+  if(o.wB){/* broken: a string that jumps pitch, detunes, gets crushed and keeps cutting out, with noise smeared into its loop */
+   const jm=Math.random()<.25?[.5,2,1.5,.97,1.06][Math.random()*5|0]:1,fb=cl(f*jm*Math.pow(2,(Math.random()*2-1)*.6/12),FMIN,SR*.3);
+   const s=.2+.3*(1-tone),p=SR/fb-s,n=Math.floor(p-.1),fr=p-n;o.bn=n;o.bs=s;o.ba=(1-fr)/(1+fr);o.bax=o.bay=0;o.bg=Math.pow(10,-3/(dec*.7*fb));
+   const B=o.bb,w0=o.bw;let mm=0;for(let k=0;k<n;k++){const x=this.rnd();B[(w0-n+k)&BM]=x;mm+=x}mm/=n;for(let k=0;k<n;k++){const j=(w0-n+k)&BM;B[j]=(B[j]-mm)*v*.9}
+   const cr=cl(.35+.5*pick,0,1);o.bq=Math.pow(2,2+6*(1-cr));o.bds=1+Math.round(cr*cr*14);o.bc=0;o.bh=0;o.bgt=Math.random()<.18?.06:1;o.bgs=o.bgt}
+  /* Sub, a sine an octave down, and Noise, a short scrape at the start */
+  const sb=P('sub'),nz=P('noise');o.sp=0;o.sd=f*.5/SR;o.se=sb>.002?sb*v*.6:0;o.sek=fall(dec);o.ne=nz>.002?nz*v*.5:0;o.nek=fall(.025+.06*(1-pick));o.nz=0}
+ /* adds note o to L and R from sample s0 to s1. A note being stolen (steal) keeps its slot for the new note */
+ render(o,L,R,s0,res,s1=N,steal=0){
+  const end=s1;if(end<=s0)return;let peak=0;const gl=o.gl,gr=o.gr;
+  if(o.wS){let w=o.w,ax=o.ax,ay=o.ay;const B=o.buf,n=o.n,s=o.s,a=o.a,g=o.g,wl=o.wS*gl,wr=o.wS*gr;
+   for(let k=s0;k<end;k++){const x0=B[(w-n)&BM],x1=B[(w-n-1)&BM],y=(1-s)*x0+s*x1,z=a*y+ax-a*ay;ax=y;ay=z;const v=z*g;B[w&BM]=v;w++;L[k]+=v*wl;R[k]+=v*wr;const q=v<0?-v:v;if(q>peak)peak=q}
+   o.w=w;o.ax=ax;o.ay=ay}
+  if(o.wT){const t=o.tm,tn=o.tn,wl=o.wT*gl,wr=o.wT*gr,ckk=o.ckk,ca=o.ca,cf=o.cf;let ck=o.ck,cz=o.cz;
+   for(let k=s0;k<end;k++){let v=0;for(let j=0;j<tn*4;j+=4){const y=t[j]*t[j+2]-t[j+1]*t[j+3];t[j+3]=t[j+2];t[j+2]=y;v+=y}
+    if(ck>1e-4){cz+=(Math.random()*2-1-cz)*cf;v+=cz*ck*ca;ck*=ckk}L[k]+=v*wl;R[k]+=v*wr;const q=v<0?-v:v;if(q>peak)peak=q}
+   o.ck=ck;o.cz=cz}
+  if(o.wG){let gp=o.gp,gp2=o.gp2,gm=o.gm,ge=o.ge,gi=o.gi;const gd=o.gd,gd2=o.gd2,gmd=o.gmd,gek=o.gek,gik=o.gik,wl=o.wG*gl,wr=o.wG*gr;
+   for(let k=s0;k<end;k++){gm+=gmd;if(gm>=1)gm-=1;gp+=gd;if(gp>=1)gp-=1;gp2+=gd2;if(gp2>=1)gp2-=1;const md=sn(gm)*gi;gi*=gik;
+    const v=(sn(gp+md)*.62+sn(gp2+md*.5)*.38)*ge;ge*=gek;L[k]+=v*wl;R[k]+=v*wr;const q=v<0?-v:v;if(q>peak)peak=q}
+   o.gp=gp;o.gp2=gp2;o.gm=gm;o.ge=ge;o.gi=gi}
+  if(o.wA){let p1=o.p1,p2=o.p2,env=o.env,fe=o.fe,c1=o.c1,c2=o.c2,a1=o.a1,a2=o.a2,a3=o.a3,age=o.age;const d1=o.d1,d2=o.d2,dk=o.dk,fk=o.fk,wa=o.wA*o.vel*.9,kq=2-1.9*res,top=o.top,f=o.f,wl=wa*gl,wr=wa*gr;
+   for(let k=s0;k<end;k++){
+    if(((age+k-s0)&15)===0){const fc=Math.min(SR*.45,60+f*1.2+top*fe),gg=Math.tan(Math.PI*fc/SR);a1=1/(1+gg*(gg+kq));a2=gg*a1;a3=gg*a2}
+    p1+=d1;if(p1>=1)p1-=1;p2+=d2;if(p2>=1)p2-=1;
+    const s1_=2*p1-1-blep(p1,d1),s2=2*p2-1-blep(p2,d2),h=p1+.5-(p1>=.5?1:0),sq=(p1<.5?1:-1)+blep(p1,d1)-blep(h,d1),x=.45*s1_+.35*s2+.3*sq;
+    const v3=x-c2,v1=a1*c1+a2*v3,v2=c2+a2*c1+a3*v3;c1=2*v1-c1;c2=2*v2-c2;
+    env=age+k-s0<64?Math.min(1,env+1/64):env*dk;fe*=fk;const v=v2*env;L[k]+=v*wl;R[k]+=v*wr;const q=(v<0?-v:v)*wa;if(q>peak)peak=q}
+   o.p1=p1;o.p2=p2;o.env=env;o.fe=fe;o.c1=c1;o.c2=c2;o.a1=a1;o.a2=a2;o.a3=a3}
+  if(o.wB){let w=o.bw,ax=o.bax,ay=o.bay,h=o.bh,cn=o.bc,gs=o.bgs;const B=o.bb,n=o.bn,s=o.bs,a=o.ba,g=o.bg,q=o.bq,ds=o.bds,wl=o.wB*gl,wr=o.wB*gr;
+   if(Math.random()<(end-s0)/SR*2.5)o.bgt=Math.random()<.45?.06:1;const gt=o.bgt;
+   for(let k=s0;k<end;k++){const x0=B[(w-n)&BM],x1=B[(w-n-1)&BM],y=(1-s)*x0+s*x1,z=a*y+ax-a*ay;ax=y;ay=z;const v=z*g;B[w&BM]=v*(1+(Math.random()-.5)*.6);w++;
+    if(++cn>=ds){cn-=ds;h=Math.round(v*q)/q}gs+=(gt-gs)*.003;const u=h*gs;L[k]+=u*wl;R[k]+=u*wr;const qq=v<0?-v:v;if(qq>peak)peak=qq}
+   o.bw=w;o.bax=ax;o.bay=ay;o.bh=h;o.bc=cn;o.bgs=gs}
+  if(o.se>1e-5){let sp=o.sp,se=o.se;const sd=o.sd,sek=o.sek;for(let k=s0;k<end;k++){sp+=sd;if(sp>=1)sp-=1;const v=sn(sp)*se;se*=sek;L[k]+=v*gl;R[k]+=v*gr;const q=v<0?-v:v;if(q>peak)peak=q}o.sp=sp;o.se=se}
+  if(o.ne>1e-5){let ne=o.ne,nz=o.nz;const nek=o.nek;for(let k=s0;k<end;k++){const x=Math.random()*2-1,v=(x-nz)*.5*ne;nz=x;ne*=nek;L[k]+=v*gl;R[k]+=v*gr;const q=v<0?-v:v;if(q>peak)peak=q}o.ne=ne;o.nz=nz}
+  o.age+=end-s0;
+  /* a note that has died away frees its slot */
+  if(!steal&&o.age>SR*.05&&peak<2e-5)o.on=0}
  /* every pattern starts again from its first step on the next beat, or on beat org */
  reset(org){this.org=org!=null?org:Math.ceil(this.beat+.05);for(const v of this.pv){v.n=0;v.nb=this.org;v.q.length=0;v.seed=-1}}
  /* the first grid line of voice i at or after beat b, and the step number it falls on */
@@ -89,8 +175,9 @@ class Rain extends AudioWorkletProcessor{
    else c+=1+(x>.8?1:0)}
   if(sh===0)idx=c%cnt;else if(sh===1)idx=cnt-1-c%cnt;else if(sh===2){const T=2*(cnt-1);idx=T?(c%T<cnt?c%T:T-c%T):0}
   return idx-mid}
- /* plays the pattern of voice i up to the end of this block; returns the notes that start in it as [scale step, velocity, sample] */
- sched(i){const v=this.pv[i],b0=this.beat,b1=b0+N/SR*this.bps,s=Math.round(this.T(i,'seed'));
+ /* plays the pattern of voice i up to the end of this block; returns the notes that start in it as [scale step, velocity, sample].
+    A voice that is off, or a drone, keeps its pattern in time without playing it */
+ sched(i,play){const v=this.pv[i],b0=this.beat,b1=b0+N/SR*this.bps,s=Math.round(this.T(i,'seed'));
   if(s!==v.seed)this.reseed(i,v,s);
   /* the clock jumped, or the pattern has fallen behind: carry on from the grid line after now */
   if(v.nb<b0-2||v.nb>b1+16)this.snap(i,v,b0);
@@ -109,57 +196,236 @@ class Rain extends AudioWorkletProcessor{
     const rn=hs(s,i,n,H_RAT)<this.P(i,'ratch')?2+Math.floor(hs(s,i,n,H_RATN)*3):1;
     for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,d,v:vel*Math.pow(.8,j)})}
    v.n=n+1;v.nb=len>0?this.org+(Math.floor((B-this.org)/len+1e-6)+1)*len:B+dur}
-  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(this.gateOn)out.push([e.d,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)])}else keep.push(e)}v.q=keep}
+  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play)out.push([e.d,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)])}else keep.push(e)}v.q=keep}
   return out.sort((a,b)=>a[2]-b[2])}
- /* fills voice i's buffers and returns its peak */
- voice(i){const [l,r]=this.vo[i],m=this.mono;m.fill(0);
-  const hits=this.sched(i),res=this.P(i,'res'),ns=this.notes[i];let s0=0;
+ /* the voice's slow modulation, shared by both voice types: moves V.m toward the chosen shape at phase V.lp */
+ wave(i,V,rate,bt){const lp=V.lp,h=(1-Math.cos(Math.PI*lp))/2,sh=this.P(i,'shape')*5,a=Math.min(4,sh|0),fr=sh-a;
+  if(a>=4){const z=V.lz3,n=4,d=Math.min(.02,rate*bt*1.2/n);for(let q=0;q<n;q++){const dx=10*(z[1]-z[0]),dy=z[0]*(28-z[2])-z[1],dz=z[0]*z[1]-2.667*z[2];z[0]+=dx*d;z[1]+=dy*d;z[2]+=dz*d}V.chao=cl(z[0]/18,-1,1)}
+  const W=j=>j===0?Math.sin(2*Math.PI*lp):j===1?1-4*Math.abs(((lp+.25)%1)-.5):j===2?2*lp-1:j===3?V.r0+(V.r1-V.r0)*h:j===4?V.r1:V.chao;
+  V.m+=(W(a)*(1-fr)+W(a+1)*fr-V.m)*(1-Math.exp(-bt/.03))}
+ /* plays the pluck side of voice i into vL and vR; returns whether anything sounded */
+ plucks(i,dr){const ns=this.notes[i],hits=this.sched(i,this.gateOn&&this.on[i]&&!dr),bt=N/SR,V=this.pv[i],P=k=>this.P(i,k);
+  const rate=P('rate');V.lp+=rate*bt;if(V.lp>=1){V.lp-=Math.floor(V.lp);V.r0=V.r1;V.r1=Math.random()*2-1}this.wave(i,V,rate,bt);
+  const depth=P('depth'),m=V.m*depth*(1-cl((rate-15)/15,0,1));
+  if(!hits.length&&!ns.some(o=>o.on))return 0;
+  const a=this.pa,b=this.pb,res=P('res');a.fill(0);b.fill(0);let s0=0;
   /* each new note starts on its own sample: everything rings up to it, then it takes a free slot or the oldest */
-  for(const [d,v,at] of hits){for(const o of ns)if(o.on)this.render(o,m,s0,res,at,1);s0=at;const o=ns.find(x=>!x.on)||ns.reduce((a,b)=>b.age>a.age?b:a);this.pluck(o,i,d,v)}
-  for(const o of ns)if(o.on)this.render(o,m,s0,res);
-  /* level, pan and a DC trap */
-  const lv=this.P(i,'level'),g=lv*lv*.55,pan=cl(this.P(i,'pan'),-1,1),gl=Math.cos((pan+1)*Math.PI/4)*g*1.41,gr=Math.sin((pan+1)*Math.PI/4)*g*1.41,dc=this.dc[i];let pk=0;
-  for(let s=0;s<N;s++){const x=m[s],y=x-dc[0]+.995*dc[1];dc[0]=x;dc[1]=y;const a=y*gl,b=y*gr;l[s]=a;r[s]=b;const q=Math.abs(y)*g*2;if(q>pk)pk=q}
-  return pk}
- /* adds note o to m from sample s0 to s1. A note being stolen (steal) keeps its slot for the new note */
- render(o,m,s0,res,s1=N,steal=0){
-  const end=s1,B=o.buf,BM_=BM;if(end<=s0)return;let peak=0;
-  if(o.wS){let w=o.w,ax=o.ax,ay=o.ay;const n=o.n,s=o.s,a=o.a,g=o.g,ws=o.wS;
-   for(let k=s0;k<end;k++){const x0=B[(w-n)&BM_],x1=B[(w-n-1)&BM_],y=(1-s)*x0+s*x1,z=a*y+ax-a*ay;ax=y;ay=z;const v=z*g;B[w&BM_]=v;w++;m[k]+=v*ws;const q=v<0?-v:v;if(q>peak)peak=q}
-   o.w=w;o.ax=ax;o.ay=ay}
-  if(o.wA){let p1=o.p1,p2=o.p2,env=o.env,fe=o.fe,c1=o.c1,c2=o.c2,a1=o.a1,a2=o.a2,a3=o.a3,age=o.age;const d1=o.d1,d2=o.d2,dk=o.dk,fk=o.fk,wa=o.wA*o.vel*.9,kq=2-1.9*res,top=o.top,f=o.f;
-   for(let k=s0;k<end;k++){
-    if(((age+k-s0)&15)===0){const fc=Math.min(SR*.45,60+f*1.2+top*fe),gg=Math.tan(Math.PI*fc/SR);a1=1/(1+gg*(gg+kq));a2=gg*a1;a3=gg*a2}
-    p1+=d1;if(p1>=1)p1-=1;p2+=d2;if(p2>=1)p2-=1;
-    const s1_=2*p1-1-blep(p1,d1),s2=2*p2-1-blep(p2,d2),h=p1+.5-(p1>=.5?1:0),sq=(p1<.5?1:-1)+blep(p1,d1)-blep(h,d1),x=.45*s1_+.35*s2+.3*sq;
-    const v3=x-c2,v1=a1*c1+a2*v3,v2=c2+a2*c1+a3*v3;c1=2*v1-c1;c2=2*v2-c2;
-    env=age+k-s0<64?Math.min(1,env+1/64):env*dk;fe*=fk;const v=v2*env*wa;m[k]+=v;const q=v<0?-v:v;if(q>peak)peak=q}
-   o.p1=p1;o.p2=p2;o.env=env;o.fe=fe;o.c1=c1;o.c2=c2;o.a1=a1;o.a2=a2;o.a3=a3}
-  o.age+=end-s0;
-  /* a note that has died away frees its slot */
-  if(!steal&&o.age>SR*.05&&peak<2e-5)o.on=0}
- /* the shared delay and reverb, fed by the voices. Silent for now */
- space(){this.sp[0].fill(0);this.sp[1].fill(0)}
+  for(const [d,v,at] of hits){for(const o of ns)if(o.on)this.render(o,a,b,s0,res,at,1);s0=at;const o=ns.find(x=>!x.on)||ns.reduce((p,q)=>q.age>p.age?q:p);this.pluck(o,i,d,v,m)}
+  for(const o of ns)if(o.on)this.render(o,a,b,s0,res);
+  /* then the voice as a whole: ring from its neighbor, fold, drive, the body, level and pan */
+  const nb=P('nb'),Nb=this.out[(i+7)%8],fo=P('fold'),fg=1+fo*6,dv=P('drive'),dg=1+dv*dv*14,dn=1/Math.pow(dg,.65),out=this.out[i],dc=this.dc[i];
+  const body=P('body'),wet=Math.min(1,body*6),z=this.bz[i];let c1=0,c2=0,c3=0,e1=0,e2=0,e3=0;
+  if(wet>.001){const f1=900*Math.pow(120/900,body),f2=f1*2.27,K=.35,g1=Math.tan(Math.PI*f1/SR),g2=Math.tan(Math.PI*f2/SR);c1=1/(1+g1*(g1+K));c2=g1*c1;c3=g1*c2;e1=1/(1+g2*(g2+K));e2=g2*e1;e3=g2*e2}
+  const lv=P('level'),g=lv*lv*.55*(1-depth*P('mLevel')*(.5-.5*V.m)),pan=cl(P('pan')+m*P('mPan'),-1,1),an=(pan+1)*Math.PI/4,gl=Math.cos(an)*g*1.41,gr=Math.sin(an)*g*1.41,L=this.vL,R=this.vR;
+  for(let k=0;k<N;k++){let l=a[k],r=b[k];
+   if(nb>.001){const q=Nb[k]*3.2*nb;l=l*(1-nb)+l*q;r=r*(1-nb)+r*q}
+   if(fo>.001){l=l*(1-fo)+Math.sin(l*fg)*.7*fo;r=r*(1-fo)+Math.sin(r*fg)*.7*fo}
+   if(dv>.001){l=th(l*dg)*dn;r=th(r*dg)*dn}
+   if(wet>.001){/* two resonances, from a small box up high to a large hollow body down low */
+    for(let ch=0;ch<2;ch++){const x=ch?r:l,q=ch*4;let v3=x-z[q+1],v1=c1*z[q]+c2*v3,v2=z[q+1]+c2*z[q]+c3*v3;z[q]=2*v1-z[q];z[q+1]=2*v2-z[q+1];const b1=v1;
+     v3=x-z[q+3];v1=e1*z[q+2]+e2*v3;v2=z[q+3]+e2*z[q+2]+e3*v3;z[q+2]=2*v1-z[q+2];z[q+3]=2*v2-z[q+3];const y=x*(1-.35*wet)+wet*(b1+v1*.7)*.55;if(ch)r=y;else l=y}}
+   const yl=l-dc[0]+.995*dc[1];dc[0]=l;dc[1]=yl;const yr=r-dc[2]+.995*dc[3];dc[2]=r;dc[3]=yr;
+   out[k]+=th((yl+yr)*.5);L[k]+=yl*gl;R[k]+=yr*gr}
+  return 1}
+ /* ---- drone voices: LCDrone's voice, holding the voice's note ---- */
+ drone(i,dr){
+  const V=this.dv[i],c=this.c,o=i*NV,P=k=>c[o+VI[k]],n=N,bt=n/SR,T=this.time,s=V.seed;
+  const on=this.on[i]&&dr;V.env=on?Math.min(1,V.env+bt/P('atk')):Math.max(0,V.env-bt/P('rel'));
+  const rate=P('rate'),aud=cl((rate-15)/15,0,1),depth=P('depth');
+  if(aud<=0||(!on&&V.env<=0)){V.lp+=rate*bt;if(V.lp>=1){V.lp-=Math.floor(V.lp);V.r0=V.r1;V.r1=Math.random()*2-1}}
+  if(!on&&V.env<=0){V.lf=null;V.gl=V.gr=0;return 0}
+  if(V.lf===null)V.lf=this.lf[i];
+  V.lf+=(this.lf[i]-V.lf)*(1-Math.exp(-bt*4/this.G('glide')));
+  this.wave(i,V,rate,bt);
+  const m=V.m*depth*(1-aud),dr_=P('drift')*this.G('gdrift')*16;
+  const wob=(r,q)=>(Math.sin(T*r+s+q)+Math.sin(T*r*1.618+s*2.1+q*3))*.5;
+  const tim=cl(P('timbre')+m*P('mTimbre')*.5,0,1);
+  const f=Math.pow(2,V.lf+(P('fine')+this.bend*200+dr_*wob(.23,0)+m*P('mPitch')*100)/1200),base=Math.min(.4,f/SR),det=P('detune');
+  const L=this.L,R=this.R,F=this.F;L.fill(0);R.fill(0);
+  const fa=P('fm')*.95;if(fa>.001){for(let k=0;k<n;k++){V.fm+=base*2;if(V.fm>=1)V.fm-=1;F[k]=1+fa*sn(V.fm)}}else F.fill(1);
+  const nb=P('nb'),nm=P('nbm'),Nb=this.out[(i+7)%8],nf=nb*(1-nm)*2.2,ring=nb*nm,AM=V.am;
+  if(nf>.001)for(let k=0;k<n;k++)F[k]+=nf*Nb[k];
+  if(aud>0){const pd=aud*depth*P('mPitch')*.9,ad=aud*depth*P('mLevel'),inc=rate/SR,sh=P('shape')*5,a=Math.min(4,sh|0),fr=sh-a;let p=V.lp,r0=V.r0,r1=V.r1;
+   const A=(j,p)=>j===0?sn(p):j===1?1-4*Math.abs(((p+.25)%1)-.5):j===2?2*p-1:j===3?r0+(r1-r0)*p:r1;
+   for(let k=0;k<n;k++){p+=inc;if(p>=1){p-=1;r0=r1;r1=Math.random()*2-1}const y=A(a,p)*(1-fr)+A(a+1,p)*fr;F[k]+=pd*y;AM[k]=1-ad*(.5-.5*y)}V.lp=p;V.r0=r0;V.r1=r1}
+  if(nf>.001||aud>0)for(let k=0;k<n;k++){const y=F[k];F[k]=y<.02?.02:y>2.4?2.4:y}
+  const w=[P('pure'),P('warm'),P('lush'),P('dark'),P('sub'),P('noise'),P('broken')],w0=V.w;
+  const act=j=>w[j]>.0005||w0[j]>.0005;
+  if(act(0)){let tot=0;const am=[];for(let j=0;j<8;j++){const x=Math.pow(j+1,-(2.6-2.1*tim))*(.62+.38*Math.sin(T*(.31+.083*j)+s*(j+1)))*(base*(j+1)<.45?1:0);am.push(x);tot+=x*x}
+   const g=.62/Math.sqrt(tot+.15),d=(w[0]-w0[0])/n;
+   for(let j=0;j<8;j++){const b=base*(j+1)*Math.pow(2,det*.06*wob(.17,j)/12),pn=(j&1?1:-1)*Math.min(.5,j*.12),al=am[j]*g*(1-pn),ar=am[j]*g*(1+pn);let p=V.pu[j],ww=w0[0];
+    for(let k=0;k<n;k++){p+=b*F[k];p-=p|0;const y=sn(p)*ww;L[k]+=y*al;R[k]+=y*ar;ww+=d}V.pu[j]=p}}
+  if(act(1)){const d=(w[1]-w0[1])/n,pw=.5+.12*Math.sin(T*.37+s),sq=tim*.85;
+   for(let j=0;j<3;j++){const b=base*Math.pow(2,((j-1)*det+dr_*.5*wob(.31,j+5))/1200),al=.3*(1-(j-1)*.35),ar=.3*(1+(j-1)*.35);let p=V.wa[j],ww=w0[1];
+    for(let k=0;k<n;k++){const dt=b*F[k];p+=dt;p-=p|0;let q=p+pw;q-=q|0;const y=(saw(p,dt)-sq*saw(q,dt))*ww;L[k]+=y*al;R[k]+=y*ar;ww+=d}V.wa[j]=p}}
+  if(act(2)){const d=(w[2]-w0[2])/n,k1=1-Math.exp(-2*Math.PI*Math.min(.3,base*(2+18*tim*tim)));let lz=V.lz,rz=V.rz;const A=this.A,B=this.B;A.fill(0);B.fill(0);
+   for(let j=0;j<6;j++){const b=base*(j===5?2:1)*Math.pow(2,(LUSH[j]*(4+det*.9)+5*wob(.43,j)+dr_*.4*wob(.2,j+9))/1200),pn=(j&1?.75:-.75);let p=V.lu[j];const g=j===5?.12:.25,al=g*(1-pn),ar=g*(1+pn);
+    for(let k=0;k<n;k++){const dt=b*F[k];p+=dt;p-=p|0;const y=saw(p,dt);A[k]+=y*al;B[k]+=y*ar}V.lu[j]=p}
+   let ww=w0[2];for(let k=0;k<n;k++){lz+=(A[k]-lz)*k1;rz+=(B[k]-rz)*k1;L[k]+=lz*1.5*ww;R[k]+=rz*1.5*ww;ww+=d}V.lz=lz;V.rz=rz}
+  if(act(3)){const d=(w[3]-w0[3])/n,ix=.05+.55*tim+.12*wob(.19,2),fb=.06+.14*tim,ng=2*Math.sin(Math.PI*Math.min(.2,base*(2.5+wob(.13,4))));let [p,q,r]=V.da,la=V.last,n1=V.n1,n2=V.n2,ww=w0[3];
+   for(let k=0;k<n;k++){const b=base*F[k];p+=b;p-=p|0;q+=b*.5;q-=q|0;r+=b*1.4983;r-=r|0;
+    const u=Math.random()*2-1;n1+=ng*n2;n2+=ng*(u*.12-n1-.08*n2);
+    la=sn(p+ix*sn(q+.35*ix*sn(r))+fb*la);const y=(la*.5+n1*(.25+.3*tim))*ww,z=(la*.5+n2*(.25+.3*tim))*ww;L[k]+=y;R[k]+=z;ww+=d}
+   V.da[0]=p;V.da[1]=q;V.da[2]=r;V.last=la;V.n1=n1;V.n2=n2}
+  if(act(4)){const d=(w[4]-w0[4])/n;let p=V.sub,ww=w0[4];for(let k=0;k<n;k++){p+=base*.5;p-=p|0;const y=sn(p)*ww*.7;L[k]+=y;R[k]+=y;ww+=d}V.sub=p}
+  if(act(5)){const d=(w[5]-w0[5])/n;let ww=w0[5];for(let k=0;k<n;k++){L[k]+=(Math.random()-.5)*ww;R[k]+=(Math.random()-.5)*ww;ww+=d}}
+  if(act(6)){const d=(w[6]-w0[6])/n,kx=.12+1.15*tim;if(Math.random()<bt*2.2)V.bm=[1,1,1,.5,1.5,2,.97,1.06][Math.random()*8|0];if(Math.random()<bt*1.6)V.bg=Math.random()<.45?.12:1;
+   let {b1,b2,y1,y2,bgs}=V,ww=w0[6];for(let k=0;k<n;k++){const b=Math.min(.45,base*F[k]*V.bm);b1+=b*(1+.6*y2);b1-=b1|0;b2+=b*1.4983*(1+.6*y1);b2-=b2|0;y1=sn(b1+kx*y2);y2=sn(b2+kx*.83*y1);bgs+=(V.bg-bgs)*.01;const g=.5*ww*bgs;L[k]+=y1*g;R[k]+=(.6*y1+.55*y2)*g;ww+=d}
+   V.b1=b1;V.b2=b2;V.y1=y1;V.y2=y2;V.bgs=bgs}
+  for(let j=0;j<7;j++)w0[j]=w[j];
+  const fo=P('fold'),fg=1+fo*6,dg=1+P('drive')*P('drive')*14,dn=1/Math.pow(dg,.65);
+  const fc=Math.max(20,Math.min(.42*SR,P('cut')*Math.pow(2,(tim-.5)*3+m*P('mCut')*3))),g=Math.tan(Math.PI*fc/SR),rs=P('res')*cl((.4-fc/SR)/.2,0,1),k1=1.6-1.5*rs,k2=1.6-.6*rs;
+  const a1=1/(1+g*(g+k1)),a2=g*a1,a3=g*a2,b1=1/(1+g*(g+k2)),b2=g*b1,b3=g*b2,z=V.f;
+  const lev=P('level'),amp=V.env*V.env*lev*lev*.25*(1-depth*(1-aud)*P('mLevel')*(.5-.5*V.m)),pan=cl(P('pan')+m*P('mPan'),-1,1),an=(pan+1)*Math.PI/4;
+  const gl=Math.cos(an)*1.414*amp,gr=Math.sin(an)*1.414*amp,dl=(gl-V.gl)/n,ddr=(gr-V.gr)/n,out=this.out[i],ev=V.env;let x0=V.gl,x1=V.gr;
+  for(let ch=0;ch<2;ch++){const B=ch?R:L,O=ch?this.vR:this.vL,q=ch*4,dd=ch?ddr:dl;let gg=ch?x1:x0,c1=z[q],c2=z[q+1],c3=z[q+2],c4=z[q+3],dcv=V.dc[ch];
+   for(let k=0;k<n;k++){let x=B[k];if(ring>.001)x=x*(1-ring)+x*Nb[k]*3.2*ring;if(fo>.001)x=x*(1-fo)+Math.sin(x*fg)*.7*fo;x=th(x*dg)*dn;
+    let v3=x-c2,v1=a1*c1+a2*v3,v2=c2+a2*c1+a3*v3;c1=2*v1-c1;c2=2*v2-c2;x=v2;
+    v3=x-c4;v1=b1*c3+b2*v3;v2=c4+b2*c3+b3*v3;c3=2*v1-c3;c4=2*v2-c4;
+    dcv+=(v2-dcv)*.0014;v2-=dcv;let y=v2*gg;gg+=dd;if(aud>0)y*=AM[k];if(!ch)out[k]+=th(v2)*ev;O[k]+=y}
+   z[q]=c1;z[q+1]=c2;z[q+2]=c3;z[q+3]=c4;V.dc[ch]=dcv}
+  V.gl=gl;V.gr=gr;return 1}
+ /* one voice: its drone and its plucks (the notes of a voice just switched to Drone ring on), then its sends.
+    The voice's output (vs) goes to the dry mix and the space send, partly through the glitch effects by its Glitch send */
+ voice(i){const dr=this.T(i,'vtype')>.5,L=this.vL,R=this.vR;L.fill(0);R.fill(0);this.out[i].fill(0);
+  const a=this.drone(i,dr),b=this.plucks(i,dr),VL=this.vs[i*2],VR=this.vs[i*2+1];
+  if(!a&&!b){if(!this.quiet[i]){VL.fill(0);VR.fill(0);this.quiet[i]=1}this.bus[i]=this.P(i,'gsend');return 0}this.quiet[i]=0;
+  const bus=this.P(i,'gsend'),snd=this.P(i,'send'),I=this.I;this.bus[i]=bus;let pk=0;
+  for(let ch=0;ch<2;ch++){const Y=ch?R:L,VS=ch?VR:VL,M=ch?this.mR:this.mL,S=ch?this.sR:this.sL,GM=I[ch],GS=I[ch+2];
+   for(let k=0;k<N;k++){const y=Y[k];VS[k]=y;const yb=y*bus,yd=y-yb;M[k]+=yd;S[k]+=yd*snd;GM[k]+=yb;GS[k]+=yb*snd;const q=y<0?-y:y;if(q>pk)pk=q}}
+  return pk*2}
+ /* ---- glitch: LCDrone's, working on the dry mix, the send and (for separate files) every voice ---- */
+ initGlitch(){const n=this.gn=pow2(5*SR);this.gb=[0,1,2,3].map(()=>new Float32Array(n));this.go=[0,1].map(()=>new Float32Array(n));
+  this.gw=0;this.gs=0;this.gsi=0;this.gsr=1;this.ev=null;this.gx=0;this.tsp=1;this.lag=0;this.lg=1;this.rec2=0;this.hw=0;this.hl=0;this.hp2=0;this.hold=0;this.fzw=0;this.fzp=0;this.force=0;this.cnt2=0;this.held=new Float64Array(20);this.fdc=new Float64Array(20);this.gr=Array.from({length:6},(_,i)=>({p:0,t:0,len:0,s:1,q:i/6}));this.mst=0;this.act2=0;
+  this.wb=[0,1].map(()=>new Float32Array(pow2(.1*SR)));this.ww=0;this.wd=0;this.wl=[0,0,0,0];this.wg=1;this.wgs=1;this.wcr=0;this.wfol=0}
+ event(type,pos,len,rnd){const E={type,start:pos-len,len,s:1,t:0};
+  if(type===0){E.len=Math.max(40,len/Math.pow(2,Math.floor(Math.random()*(2+3*rnd))));E.start=pos-E.len;if(Math.random()<rnd*.25)E.s=-1}
+  if(type===1)E.s=-1;if(type===2)E.s=JUMP[Math.random()*(3+5*rnd)|0];return E}
+ glitch(){
+  const sr=SR,n=N,bt=n/sr,G=k=>this.c[8*NV+GI[k]],CN=this.stem?20:4,vs=this.vs,vo=this.vo,bs=this.bus,IN=this.IN||(this.IN=new Float64Array(20)),I=this.I,B=this.gb,O=this.go,GN=this.gn,gm=GN-1,spb=sr/this.bps,slice=G('gslice'),rnd=G('rnd'),lo=G('loose'),slen=cl(slice*spb,96,GN*.4)|0;
+  const chance=G('gchance'),crush=G('gcrush'),smear=G('gsmear'),tape=G('gtape'),fb=G('gfb'),mix=G('gmix'),hold=this.tg[8*NV+GI.ghold]>.5&&(this.hold||this.gate>.5&&this.gw>cl(4*spb,2000,GN*.7)),m1=this.man&1,m2=this.man&2,fx=this.fx,mode=m1?1:fx&1?2:fx&2?3:0,ml=cl(this.mr*spb,96,GN*.4)|0;
+  /* slice clock */
+  const gp=this.beat/slice;if(lo<.02)this.gs=gp;else{this.gs+=bt*this.bps/slice*this.gsr;let d=gp-this.gs;d-=Math.round(d);this.gs+=d*(1-lo)*(1-lo)*Math.min(1,bt*6)}
+  const si=Math.floor(this.gs),edge=si>this.gsi||this.gsi-si>1;if(edge){this.gsi=si;this.gsr=Math.pow(2,(Math.random()*2-1)*lo*1.6)}
+  if(hold&&!this.hold){this.hw=this.gw;this.hl=cl(4*spb,2000,GN*.7)|0;this.hp2=0}this.hold=hold;
+  const base=()=>(hold?this.hw-this.hl+this.hp2:this.gw-1)-this.lag;
+  /* pads that loop the last slice: stutter, reverse, octave */
+  if(mode&&(mode!==this.mmode||this.mrc)){const s=mode===1?1:mode===2?-1:OCT[Math.min(4,G('xoct')*5|0)];this.ev={type:0,start:base()-ml,len:ml,s,t:0,man:1,g:1}}
+  else if(!mode&&this.mmode)this.ev=null;
+  else if(!mode&&fx&8){const sp=Math.floor(this.beat/this.mr);if(sp!==this.scs||!this.ev){this.scs=sp;const c=G('xscr');this.ev=Math.random()<.5+.5*c?this.event(Math.random()*(c>.5?4:3)|0,base()-(Math.random()*G('xsrch')*8|0)*ml,ml,c):null;this.evl=0}}
+  else if(!mode&&(edge||this.force)){const w=[G('gstut'),G('grev'),G('gpit'),G('gdrop')],tot=w[0]+w[1]+w[2]+w[3];
+   if(tot>.01&&(this.force||Math.random()<chance)){let q=Math.random()*tot,j=0;while(j<3&&(q-=w[j])>0)j++;this.ev=this.event(j,base(),slen,rnd);this.evl=this.force&&!edge?1:0}
+   else if(edge){if(this.evl)this.evl=0;else this.ev=null}}
+  this.mst=m1;this.mmode=mode;this.force=0;this.mrc=0;
+  if(m2&&this.fzw<.001)this.fzp=base();
+  const tm=fx&16;if(tm)this.tup=1;const busy=tm||this.tup||this.ev||this.gx>.0005||crush>.001||smear>.001||tape>.004||this.tsp<.998||this.lag>0||hold||fb>.002||m2||this.fzw>.0005;
+  this.act2+=((busy?1:0)-this.act2)*(busy?1:1-Math.exp(-bt/.02));
+  const M=[this.mL,this.mR,this.sL,this.sR],write=!hold&&!mode;
+  if(!busy){for(let k=0;k<n;k++){const w=this.gw&gm;for(let c=0;c<4;c++){const x=I[c][k];B[c][w]=x;M[c][k]+=x}O[0][w]=I[0][k];O[1][w]=I[1][k];for(let c=4;c<CN;c++){const y=vs[c-4][k],z=y*bs[(c-4)>>1];B[c][w]=z;O[c-2][w]=z}this.gw++}
+   for(let j=0;j<16;j++)vo[j].set(vs[j]);return}
+  const tT=cl(1-tape*1.03,0,1),tsd=1/(G('xtape')*sr),tsu=1/(G('xspin')*sr),rdec=1-G('xdec')*.6,rpit=Math.pow(2,PST(G('xpitch'))/12),bits=Math.pow(2,13*(1-crush)+.8),dsf=1+crush*crush*38,ca=Math.min(1,crush*25),H=this.held,hk=Math.min(1,smear*1.3),x=this.gX||(this.gX=new Float64Array(20)),g=this.gG||(this.gG=new Float64Array(20));
+  for(let k=0;k<n;k++){
+   const w=this.gw&gm;for(let c=0;c<4;c++)IN[c]=I[c][k];for(let c=4;c<CN;c++)IN[c]=vs[c-4][k]*bs[(c-4)>>1];
+   if(write){for(let c=0;c<CN;c++){let f=0;if(fb>.002){f=O[c<4?c&1:c-2][(this.gw-slen)&gm];this.fdc[c]+=(f-this.fdc[c])*.002;f=(f-this.fdc[c])*fb*(c===2||c===3?.5:1)}B[c][w]=fb>.002?th(IN[c]+f):IN[c]}}
+   if(tm)this.tsp=Math.max(0,this.tsp-tsd);else if(this.tup){this.tsp=Math.min(tT,this.tsp+tsu);if(this.tsp>=tT-.001)this.tup=0}else this.tsp+=(tT-this.tsp)*(5/sr);
+   let hg=1;if(hold){this.hp2+=1;if(this.hp2>=this.hl)this.hp2=0;hg=Math.min(1,this.hp2/160,(this.hl-this.hp2)/160)}
+   if(this.tsp<.997)this.lag+=1-this.tsp;else if(this.lag>0)this.rec2=1;
+   if(this.lag>GN*.6)this.rec2=1;
+   if(this.rec2){this.lg-=.004;if(this.lg<=0){this.lg=0;this.lag=0;this.rec2=0}}else if(this.lg<1)this.lg=Math.min(1,this.lg+.004);
+   const pos=(hold?this.hw-this.hl+this.hp2:this.gw)-this.lag,pi=Math.floor(pos),pf=pos-pi,pg=hg*this.lg*Math.min(1,this.tsp*6);
+   const E=this.ev;this.gx+=((E?1:0)-this.gx)*.02;
+   if(pf>0){for(let c=0;c<CN;c++){const b=B[c];x[c]=(b[pi&gm]+(b[(pi+1)&gm]-b[pi&gm])*pf)*pg}}else for(let c=0;c<CN;c++)x[c]=B[c][pi&gm]*pg;
+   if(this.gx>.0005){const E2=E||this.lastE,gx=this.gx;if(E2){this.lastE=E2;
+     if(E2.type===3){for(let c=0;c<CN;c++)x[c]*=1-gx}
+     else{let a=Math.abs(E2.s),dur=E2.len/a;if(E2.t>=dur){E2.t=0;if(E2.man){E2.g*=rdec;E2.s=cl(Math.abs(E2.s*rpit),.125,4)*Math.sign(E2.s);a=Math.abs(E2.s);dur=E2.len/a}}const q=E2.s>0?E2.start+E2.t*E2.s:E2.start+E2.len-E2.t*a,qi=Math.floor(q),qf=q-qi,wn=Math.min(1,E2.t/36,(dur-E2.t)/36);E2.t++;
+      for(let c=0;c<CN;c++){const b=B[c];x[c]=x[c]*(1-gx)+(b[qi&gm]+(b[(qi+1)&gm]-b[qi&gm])*qf)*wn*gx*(E2.g??1)}}}}
+   this.fzw+=((m2?1:0)-this.fzw)*.0012;const gw=Math.max(hk,this.fzw);
+   if(gw>.0005){g.fill(0);
+    for(const r of this.gr){if(r.t>=r.len){const fz=this.fzw>.3,L=(fz?.12+.2*Math.random():.05+.22*Math.random())*sr|0;r.s=Math.random()<rnd*.35?(Math.random()<.5?.5:2):1;r.len=r.len?L:(r.q*.2*sr|0)+200;r.t=0;r.p=(fz?this.fzp-Math.random()*.07*sr:pos-Math.random()*smear*1.7*sr)-L*2}
+     const s=ST[(r.t/r.len*.5*TAB)|0],e=s*s*.66,i=(r.p+r.t*r.s)|0;r.t++;for(let c=0;c<CN;c++)g[c]+=B[c][i&gm]*e}
+    const cv=Math.sqrt(1-gw),sv=Math.sqrt(gw);for(let c=0;c<CN;c++)x[c]=x[c]*cv+g[c]*sv}
+   if(ca>0){this.cnt2+=1;if(this.cnt2>=dsf){this.cnt2-=dsf;for(let c=0;c<CN;c++)H[c]=Math.round(x[c]*bits)/bits}for(let c=0;c<CN;c++)x[c]+=(H[c]-x[c])*ca}
+   if(write){O[0][w]=x[0];O[1][w]=x[1];for(let c=4;c<CN;c++)O[c-2][w]=x[c]}
+   if(CN>4)for(let c=4;c<CN;c++)vo[c-4][k]=vs[c-4][k]-IN[c]*mix+x[c]*mix;else for(let j=0;j<16;j++)vo[j][k]=vs[j][k];
+   for(let c=0;c<4;c++)M[c][k]+=I[c][k]*(1-mix)+x[c]*mix;
+   if(write)this.gw++}}
+ /* the strings tuned to the scale: their tuning and how long they ring, set once a block */
+ strings(amt){const f=this.sym;this.yc=f?Math.min(12,f.length):0;const t60=1.5+6*amt;
+  for(let j=0;j<this.yc;j++){const hz=Math.pow(2,f[j]),d=cl(SR/hz,8,this.yn-4),di=Math.ceil(d);this.yd[j]=di;this.yf[j]=di-d;this.yg[j]=Math.pow(10,-3/(t60*hz))}}
  process(_,outs){
-  const O=outs[0],bt=N/SR;if(!this.tg||!O[0])return true;
-  const c=this.c,t=this.tg,a=1-Math.exp(-bt/.045);for(let i=0;i<c.length;i++)c[i]+=(t[i]-c[i])*a;
-  this.bend+=(this.bendT-this.bend)*a;this.bps=(this.ext?this.ext.bpm:this.G('tempo'))/60;
-  for(let i=0;i<8;i++){const p=this.on[i]?this.voice(i):this.quiet(i);this.pk[i]=Math.max(p,this.pk[i]*.97)} /* meters fall slowly, so each pluck shows */
+  const O=outs[0],n=N,sr=SR,bt=n/sr;if(!this.tg||!O[0])return true;const c=this.c,t=this.tg,a=1-Math.exp(-bt/.045);
+  for(let i=0;i<c.length;i++)c[i]+=(t[i]-c[i])*a;
+  this.time+=bt;this.bend+=(this.bendT-this.bend)*a;
+  const {mL,mR,sL,sR}=this,G=k=>c[8*NV+GI[k]];mL.fill(0);mR.fill(0);sL.fill(0);sR.fill(0);for(const b of this.I)b.fill(0);
+  const bpm=this.ext?this.ext.bpm:G('tempo');this.bps=bpm/60;
+  for(let i=0;i<8;i++){const p=this.voice(i);this.pk[i]=Math.max(p,this.pk[i]*.97)} /* meters fall slowly, so each pluck shows */
   this.beat+=bt*this.bps;
-  this.space();
-  /* the gate fades the voices; the effects keep ringing after it closes */
-  const g0=this.gate;this.gate=this.gateOn?Math.min(1,g0+bt/4):Math.max(0,g0-bt/6);const e0=g0*g0,de=(this.gate*this.gate-e0)/N;
-  const vol=this.G('master')*this.G('master')*1.5,oL=O[0],oR=O[1]||O[0],vo=this.vo,[sL,sR]=this.sp,SRB=this.rec&&this.sr_,su=this.su;
-  for(let k=0;k<N;k++){const e=e0+de*k;let l=sL[k],r=sR[k];
-   for(let i=0;i<8;i++){l+=vo[i][0][k]*e;r+=vo[i][1][k]*e}
-   if(SRB){const q=(this.rp+k)*2;for(let i=0;i<8;i++){const x=vo[i][0][k]*e,y=vo[i][1][k]*e;SRB[i][q]=x;SRB[i][q+1]=y;if(x||y)su[i]=1}SRB[8][q]=sL[k];SRB[8][q+1]=sR[k];if(sL[k]||sR[k])su[8]=1}
-   oL[k]=.97*th(l*vol);oR[k]=.97*th(r*vol)}
-  if(this.rec){for(let k=0;k<N;k++){this.rec[this.rp*2]=oL[k];this.rec[this.rp*2+1]=oR[k];this.rp++}
+  this.glitch();
+  const g0=this.gate;this.gate=this.gateOn?Math.min(1,g0+bt/4):Math.max(0,g0-bt/6);
+  /* the gate feeds the effects too, so fading out leaves the reverb to ring */
+  const e0=g0*g0,de=(this.gate*this.gate-e0)/n;
+  /* performance pads: one smoothed amount each. 0 gate, 1 dive, 2 echo send, 3 echo tail, 4 wash, 5 crush, 6 shred, 7 ring */
+  const fx=this.fx,pe=this.pe,ef=(j,on,up,dn)=>{pe[j]+=((on?1:0)-pe[j])*(1-Math.exp(-bt/(on?up:dn)))};
+  ef(0,fx&4,.005,.02);pe[1]=on1(pe[1],fx&32,bt/G('xdive'),bt/.25);ef(2,fx&64,.01,.03);ef(3,fx&64,.01,1.5+G('xecho')*5);ef(4,fx&128,.15,.8);ef(5,fx&256,.004,.03);ef(6,fx&512,.004,.03);ef(7,fx&1024,.004,.03);
+  const gtD=G('xgate')*pe[0],gtW=G('xgw'),gtK=1-Math.exp(-1/(sr*(.0008+G('xgsm')*.03))),gtP=this.beat/this.mr,gtB=this.bps/this.mr/sr;
+  const cbits=Math.pow(2,1+G('xbits')*11),crt=1+G('xcrate')*G('xcrate')*60,shg=1+G('xshred')*G('xshred')*40,shk=1-Math.exp(-2*Math.PI*Math.min(.45,G('xstone')/sr)),rmx=G('xrmix');
+  {const rs=Math.floor(this.beat/this.mr);if(rs!==this.ri){this.ri=rs;const j=G('xrrnd');this.rf=Math.random()<j?Math.pow(2,(Math.random()*2-1)*3*j):1}}const rinc=G('xring')*this.rf/sr,hv=Math.max(pe[5],pe[6],pe[7]),plv=1-hv*(1-G('xlvl')),wsh=pe[4],thS=pe[2],thM=pe[3];
+  /* delay: ping-pong, its time a division of the beat. Echo throw can pick its own division */
+  const dm=this.dn-1,beats=thM>.01&&G('xetime')>.02?ET[Math.min(7,G('xetime')*8|0)]:this.tg[8*NV+GI.dtime],tgt=Math.min(this.dn-4,beats*60/bpm*sr);if(!this.dd)this.dd=tgt;const dd0=this.dd;this.dd+=(tgt-dd0)*(1-Math.exp(-bt/.25));const dst=(this.dd-dd0)/n;
+  const dfb=Math.max(G('dfb'),G('xecho')*thM),dk=1-Math.exp(-2*Math.PI*Math.min(.4,G('dtone')/sr)),dmx=Math.max(G('dmix'),.8*thM);
+  /* sympathetic strings */
+  const ya=G('symp'),yOn=this.sym&&(ya>.001||this.yE>1e-6),ym=this.yn-1,yn=this.yn,yb=this.yb,yd=this.yd,yf=this.yf,ygn=this.yg,yz=this.yz,yIn=.006;if(yOn)this.strings(ya);const yc=yOn?this.yc:0,yg=Math.sqrt(ya)*1.2;let yE=0;
+  /* reverb */
+  const fzT=this.tg[8*NV+GI.freeze]>.5?1:0;this.fr+=(fzT-this.fr)*(1-Math.exp(-bt/.12));const fz=this.fr,size=G('size'),dec=G('decay'),rm=this.rn-1,rb=this.rb,x=this.x;
+  const dk2=1-Math.exp(-2*Math.PI*Math.min(.45,G('damp')/sr)),rk=dk2+(1-dk2)*fz,gs=[],d0=[],dsl=[];
+  for(let j=0;j<8;j++){const l=LEN[j]*.001*size*sr,q=l+G('rmod')*sr*.0012*(1+Math.sin(this.time*(.31+.11*j)+j*1.7))*(1-fz);if(!this.rd[j])this.rd[j]=q;d0.push(this.rd[j]);this.rd[j]+=(q-this.rd[j])*(1-Math.exp(-bt/.3));dsl.push((this.rd[j]-d0[j])/n);const gd=Math.pow(10,-3*l/(dec*sr));gs.push(gd+(1-gd)*fz)}
+  const shm=G('shimmer')*.55*(1-fz),pm=this.pn-1,pT=G('predelay')*sr,p0=this.pd;this.pd+=(pT-p0)*(1-Math.exp(-bt/.3));const ps=(this.pd-p0)/n,rvm=Math.max(G('rmix'),(.5+.5*G('xwash'))*wsh);
+  /* master */
+  const f0=G('mcut'),dv=pe[1]*pe[1]*(3-2*pe[1]),f=f0>G('xdlow')?f0*Math.pow(G('xdlow')/f0,dv):f0,g=Math.tan(Math.PI*Math.min(.45*sr,f)/sr),kq=1.414-1.3*(G('mres')+(Math.max(G('mres'),G('xdres'))-G('mres'))*dv)*cl((.4-f/sr)/.2,0,1),a1=1/(1+g*(g+kq)),a2=g*a1,a3=g*a2,z=this.ms,hk=1-Math.exp(-2*Math.PI*G('lowcut')/sr),hp=this.hp;
+  const sg=1+G('sat')*G('sat')*9,sn2=1/Math.pow(sg,.6),wd=G('width'),vol=G('master')*G('master')*1.5;
+  const wr_=G('wear'),wn=this.wb[0].length-1,wT=wr_*sr*(.006+.0028*Math.sin(this.time*4.1)+.0016*Math.sin(this.time*1.3+2)+.00016*Math.sin(this.time*43)),wd0=this.wd;this.wd+=(wT-wd0)*(1-Math.exp(-bt/.02));const wds=(this.wd-wd0)/n,won=wr_>.0015||this.wd>.01,wk=1-Math.exp(-2*Math.PI*Math.min(.45,18000*Math.pow(.09,wr_)/sr)),wm=Math.min(1,wr_*12);
+  if(Math.random()<bt*(2+wr_*9))this.wg=1-wr_*.95*Math.pow(Math.random(),3);
+  const SRB=this.rec&&this.sr_,su=this.su;
+  let {dw,rw,sg:gr,sz,yw}=this;const {dL,dR,pL,pR,rz,sb,dz,dh}=this,oL=O[0],oR=O[1]||O[0],SWN=8192;
+  for(let k=0;k<n;k++){
+   const e=e0+de*k,dl0=mL[k]*e,dr0=mR[k]*e,il=sL[k]*e+dl0*thS,ir=sR[k]*e+dr0*thS,dl=dl0*(1-wsh),drr=dr0*(1-wsh);
+   let rp=dw-(dd0+dst*k);let ri=Math.floor(rp),rf=rp-ri;let yl=dL[ri&dm]+(dL[(ri+1)&dm]-dL[ri&dm])*rf,yr=dR[ri&dm]+(dR[(ri+1)&dm]-dR[ri&dm])*rf;
+   dz[0]+=(yl-dz[0])*dk;dz[1]+=(yr-dz[1])*dk;dh[0]+=(dz[0]-dh[0])*.004;dh[1]+=(dz[1]-dh[1])*.004;yl=dz[0]-dh[0];yr=dz[1]-dh[1];
+   /* ping-pong: the sound goes in on the left, and each repeat crosses to the other side */
+   dL[dw&dm]=th((il+ir)*.5+yr*dfb);dR[dw&dm]=th(yl*dfb);
+   let ol=0,or=0;
+   if(yc){const xin=(il+ir)*yIn,w0=yw&ym;for(let j=0;j<yc;j++){const o=j*yn,i0=(yw-yd[j])&ym,a=yb[o+i0],y=a+(yb[o+((i0+1)&ym)]-a)*yf[j];const z=yz[j]+(y-yz[j])*.55;yz[j]=z;const v=z*ygn[j];yb[o+w0]=xin+v;if(j&1)or+=v;else ol+=v}
+    ol*=yg;or*=yg;yE+=ol*ol+or*or}yw++;
+   pL[dw&pm]=il+yl*dmx*.6+dl0*wsh*1.5+ol*.5;pR[dw&pm]=ir+yr*dmx*.6+dr0*wsh*1.5+or*.5;
+   {const zz=this.rdc;zz[0]+=(pL[dw&pm]-zz[0])*.0015;zz[1]+=(pR[dw&pm]-zz[1])*.0015;pL[dw&pm]-=zz[0];pR[dw&pm]-=zz[1]}const pr=dw-(p0+ps*k),pi=Math.floor(pr),pf=pr-pi;const vl=pL[pi&pm]*(1-pf)+pL[(pi+1)&pm]*pf,vr=pR[pi&pm]*(1-pf)+pR[(pi+1)&pm]*pf;dw++;
+   let sh=0;if(shm>.0005){gr+=1/SWN;if(gr>=1)gr-=1;for(let q=0;q<2;q++){let u=gr+q*.5;if(u>=1)u-=1;const sp=rw-2-(1-u)*SWN,si=Math.floor(sp),s=ST[(u*.5*TAB)|0];sh+=sb[si&16383]*s*s}sz+=(sh-sz)*.35;sh=sz*shm}
+   for(let j=0;j<8;j++){const b=rb[j],r=rw-(d0[j]+dsl[j]*k),i=Math.floor(r),q=b[i&rm]+(b[(i+1)&rm]-b[i&rm])*(r-i);rz[j]+=(q-rz[j])*rk;x[j]=rz[j]*gs[j]}
+   const wl=(x[0]+x[2]-x[4]+x[6])*.6,wr=(x[1]-x[3]+x[5]+x[7])*.6;
+   sb[rw&16383]=th((wl+wr)*.5);
+   for(let s=1;s<8;s*=2)for(let j=0;j<8;j++)if(!(j&s)){const p=x[j],q=x[j|s];x[j]=p+q;x[j|s]=p-q}
+   const inL=(vl*(1-fz)+sh)*.35+1e-15,inR=(vr*(1-fz)+sh)*.35;
+   for(let j=0;j<8;j++){const y=x[j]*.35355339+(j&1?inR:inL)*(j&4?-1:1);rb[j][rw&rm]=y>2||y<-2?2*th(y/2):y}rw++;
+   const wL=yl*dmx+wl*rvm+ol,wR=yr*dmx+wr*rvm+or;let l=dl+wL,r=drr+wR;
+   if(SRB){const q=(this.rp+k)*2,vo=this.vo;for(let i=0;i<8;i++){const a=vo[i*2][k]*e,b=vo[i*2+1][k]*e;SRB[i][q]=a;SRB[i][q+1]=b;if(a>1e-6||a<-1e-6||b>1e-6||b<-1e-6)su[i]=1}SRB[8][q]=wL;SRB[8][q+1]=wR;if(wL>1e-6||wL<-1e-6||wR>1e-6||wR<-1e-6)su[8]=1}
+   const mid=(l+r)*.5,sd=(l-r)*.5*wd;l=mid+sd;r=mid-sd;
+   {const W=this.wb,q=this.ww&wn;W[0][q]=l;W[1][q]=r;if(won){const p=this.ww-(wd0+wds*k),i=Math.floor(p),f=p-i,zz=this.wl;this.wgs+=(this.wg-this.wgs)*.0012;this.wfol+=(Math.abs(l)-this.wfol)*.0004;
+     if(Math.random()<wr_*wr_*.0006)this.wcr=(Math.random()*2-1)*.5*wr_;this.wcr*=.72;const hs_=wr_*wr_*(.006+.07*this.wfol)*e;
+     const a=W[0][i&wn]*(1-f)+W[0][(i+1)&wn]*f,b=W[1][i&wn]*(1-f)+W[1][(i+1)&wn]*f;zz[0]+=(a-zz[0])*wk;zz[1]+=(b-zz[1])*wk;zz[2]+=(zz[0]-zz[2])*wk;zz[3]+=(zz[1]-zz[3])*wk;
+     const y0=(zz[2]+(a-zz[2])*(1-wm))*this.wgs,y1=(zz[3]+(b-zz[3])*(1-wm))*this.wgs,cr=this.wcr*e;l=y0+(Math.random()-.5)*hs_*2+cr;r=y1+(Math.random()-.5)*hs_*2+cr*.6}this.ww++}
+   if(hv>.0005||pe[0]>.0005){
+    if(pe[5]>.0005){if(++this.ccnt>=crt){this.ccnt-=crt;this.csh[0]=Math.round(l*cbits)/cbits;this.csh[1]=Math.round(r*cbits)/cbits}l+=(this.csh[0]-l)*pe[5];r+=(this.csh[1]-r)*pe[5]}
+    if(pe[6]>.0005){const zz=this.slz;let a=Math.sin(l*shg),b=Math.sin(r*shg);a=a>.6?.6:a<-.6?-.6:a;b=b>.6?.6:b<-.6?-.6:b;zz[0]+=(a-zz[0])*shk;zz[1]+=(b-zz[1])*shk;/* match the shredded level to the level going in */const fk=.0004;this.sei+=(Math.abs(l)+Math.abs(r)-this.sei)*fk;this.seo+=(Math.abs(zz[0])+Math.abs(zz[1])-this.seo)*fk;const sgn=Math.min(1.2,this.sei/(this.seo+1e-5));l+=(zz[0]*sgn-l)*pe[6];r+=(zz[1]*sgn-r)*pe[6]}
+    if(pe[7]>.0005){this.rph+=rinc;if(this.rph>=1)this.rph-=1;const q=1-rmx*pe[7]+rmx*pe[7]*sn(this.rph)*1.6;l*=q;r*=q}
+    l*=plv;r*=plv;
+    if(pe[0]>.0005){const ph=(gtP+gtB*k)%1;this.gtE+=((ph<gtW?1:1-gtD)-this.gtE)*gtK;l*=this.gtE;r*=this.gtE}else this.gtE=1}
+   l=th(l*sg)*sn2;r=th(r*sg)*sn2;
+   for(let ch=0;ch<2;ch++){const q=ch*4;let y=ch?r:l;const v3=y-z[q+1],v1=a1*z[q]+a2*v3,v2=z[q+1]+a2*z[q]+a3*v3;z[q]=2*v1-z[q];z[q+1]=2*v2-z[q+1];y=v2;hp[ch]+=(y-hp[ch])*hk;y-=hp[ch];hp[ch+2]+=(y-hp[ch+2])*hk;y-=hp[ch+2];y=.97*th(y*vol);if(ch)oR[k]=y;else oL[k]=y}
+  }
+  this.dw=dw;this.rw=rw;this.sg=gr;this.sz=sz;this.yw=yw;this.yE=yc?yE/n:0;
+  if(this.rec){for(let k=0;k<n;k++){this.rec[this.rp*2]=oL[k];this.rec[this.rp*2+1]=oR[k];this.rp++}
    if(this.rp*2>=REC){const b=this.rec,s=this.sr_&&this.sr_.map((x,i)=>this.su[i]?x:null);this.newRec();this.port.postMessage({chunk:b,stems:s},[b.buffer,...(s||[]).filter(Boolean).map(x=>x.buffer)])}}
   /* the page's meters, morphs and journey all run on this message */
-  if(++this.cnt%12===0)this.port.postMessage({m:Array.from(this.pk),gate:this.gate});
+  if(++this.cnt%12===0)this.port.postMessage({m:Array.from(this.pk),env:this.dv.map(v=>v.env),gate:this.gate});
   return true}
- /* a voice that is switched off lets its ringing notes go and keeps its pattern in time */
- quiet(i){for(const o of this.notes[i])o.on=0;const g=this.gateOn;this.gateOn=0;this.sched(i);this.gateOn=g;this.vo[i][0].fill(0);this.vo[i][1].fill(0);return 0}
 }
 registerProcessor('lcrain',Rain);
