@@ -5,13 +5,13 @@ v=datetime.date.today().strftime('%Y.%m.%d')+'-'+hashlib.sha1(t.encode()).hexdig
 one=t.replace('<!--SITE-->','').replace('/*SITEJS*/','')
 import sys
 if len(sys.argv)>1:open(sys.argv[1],'w').write(one) # optional: also write a single standalone file
-head='<meta name="description" content="LCDrone: an eight-voice drone synthesizer for the browser, played from a Novation Launch Control XL."><meta name="theme-color" content="#d9d8d1"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png">'
+head='<meta name="description" content="LCRain: a generative eight-voice pluck synthesizer for the browser, played from a Novation Launch Control XL."><meta name="theme-color" content="#d9d8d1"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png">'
 js="""let instE=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instE=e;$('#inst').hidden=false});addEventListener('appinstalled',()=>$('#inst').hidden=true);$('#inst').onclick=async()=>{if(!instE)return;instE.prompt();await instE.userChoice;instE=null;$('#inst').hidden=true};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>$('#offl').textContent='. Works offline.').catch(()=>{});"""
 open('../index.html','w').write(t.replace('<!--SITE-->',head).replace('/*SITEJS*/',js))
-open('../manifest.webmanifest','w').write(json.dumps({"name":"LCDrone","short_name":"LCDrone","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#d9d8d1","theme_color":"#d9d8d1","description":"An eight-voice drone synthesizer played from a Novation Launch Control XL.","categories":["music"],"icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]},indent=1))
+open('../manifest.webmanifest','w').write(json.dumps({"name":"LCRain","short_name":"LCRain","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#d9d8d1","theme_color":"#d9d8d1","description":"A generative eight-voice pluck synthesizer played from a Novation Launch Control XL.","categories":["music"],"icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]},indent=1))
 open('../sw.js','w').write("""/* newest version when online, last good copy when offline or on a slow connection */
-const C='lcdrone',F=['./','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png'];
+const C='lcrain',F=['./','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const q=e.request;if(q.method!=='GET'||new URL(q.url).origin!==location.origin)return;
