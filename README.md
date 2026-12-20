@@ -18,13 +18,16 @@ LCRain is built on [LCDrone](https://github.com/dv8godd/LCDrone) and shares its 
   - **What it plays**: notes from the shared scale, set by Pitch and Range, chosen by Shape (up, down, up-down, random, wander or chord tones), with Change going from a locked loop to a melody that never repeats
   - **Seeds**: every random choice comes from a seed saved with the scene, so a scene starts and drifts the same way each time
 - One shared clock that follows MIDI clock when you choose a clock input. Pressing play in the other program restarts the patterns on its first beat
-- Sets of eight scenes, morphing between them, and journeys through a set
+- A **chord progression** for each scene, up to eight chords of so many bars each. Voices lean toward the chord's notes, can carry their melodies along with it, and drone voices and the sympathetic strings can follow it
+- Sets of eight scenes, morphing between them, and journeys through a set. Settings that can't glide, like a scale, a chord or a step count, change note by note through a morph, so the old ones thin out as the new ones come in. A journey can wait for the bar line before each change
+- **Mutate** reshapes the patterns too: new seeds, a hit more or less, and with bigger changes new step counts, rates, shapes or chords
+- Sixteen starter scenes in two sets. **Starter** begins with a single music box, adds a second voice, then brings in the rest, and goes on to a kalimba garden, harp over drones, a Berlin-school sequence, glass rain and a broken music box. **Experimental** has phasing loops, 7/4, ratchets, triplets, a koto, night drones, melodies that never repeat, and total collapse
 - The Launch Control XL mk3 and mk2, a MIDI keyboard and MIDI clock
 - Recording a 24-bit WAV, with each voice as its own file
 - Saving every set to a library folder, such as one in iCloud Drive or Dropbox
 - Installing it as an app that works offline
 
-On the main page the knobs are **Sound** (String to Analog), **Chance** and **Change**. The **Rhythm** page has Steps, Hits and Rate for every voice, and the **Notes** page has Pitch, Range and Shape. Select a voice and open **Voice pattern** for all of its pattern settings. To make a voice a drone, select it, open **Voice sound** and turn **Type** to Drone. The starter scenes are still LCDrone's, and new ones come next.
+On the main page the knobs are **Sound** (String to Analog), **Chance** and **Change**. The **Rhythm** page has Steps, Hits and Rate for every voice, and the **Notes** page has Pitch, Range and Shape. Select a voice and open **Voice pattern** for all of its pattern settings. To make a voice a drone, select it, open **Voice sound** and turn **Type** to Drone. The **Harmony** page has the chord progression along its top two rows, and the key, bar length and how the voices follow the chords along the bottom.
 
 ## What you need
 
