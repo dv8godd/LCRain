@@ -43,7 +43,8 @@ kbd{display:inline-block;min-width:22px;text-align:center;font:600 12px/18px "Av
 #guide{width:min(1120px,calc(100vw - 24px));height:min(860px,calc(100vh - 24px));max-height:none;padding:18px 22px}#guide[open]{display:flex;flex-direction:column}.gwrap{flex:1;min-height:0;display:grid;grid-template-columns:200px minmax(0,1fr);gap:26px}
 #gnav{display:flex;flex-direction:column;gap:2px;overflow:auto}#gnav button{text-align:left;background:none;border:0;border-radius:5px;padding:7px 10px;cursor:pointer}#gnav button:not([aria-current=page]):hover{background:#c6c5bc}#gnav [aria-current=page]{background:var(--ink);color:#fff}
 #gbody{overflow:auto;padding:0 10px 20px 0;outline-offset:-3px}#gbody h2{font-size:22px;margin:2px 0 10px}#gbody h3{font-size:17px;margin:22px 0 6px}#gbody h4{font-size:14px;margin:14px 0 2px;color:var(--soft);font-weight:600}#gbody p{margin:0 0 10px;max-width:68ch}#gbody ol{margin:0 0 10px;padding-left:22px;max-width:68ch}#gbody li{margin-bottom:4px}
-#gbody table{border-collapse:collapse;width:100%;max-width:780px;margin:4px 0 12px}#gbody th,#gbody td{text-align:left;vertical-align:top;padding:7px 14px 7px 0;border-top:1px solid var(--line)}#gbody th{width:190px;font-weight:600}.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px}.lnk{background:none;border:0;padding:0;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
+#gbody table{border-collapse:collapse;width:100%;max-width:780px;margin:4px 0 12px}#gbody th,#gbody td{text-align:left;vertical-align:top;padding:7px 14px 7px 0;border-top:1px solid var(--line)}#gbody th{width:190px;font-weight:600}.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px}.demo{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer;font:inherit;text-align:left;width:min(100%,400px)}.demo[aria-pressed=true]{border-color:currentColor;font-weight:600}.demo .dv{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.7}
+.lnk{background:none;border:0;padding:0;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
 #gpages{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}#gpages button{background:#c6c5bc;border:0;border-radius:5px;padding:5px 11px;cursor:pointer;font-size:14px}#gpages [aria-pressed=true]{background:var(--ink);color:#fff}
 .gdev{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr);gap:22px;align-items:start}.dev{width:100%;display:block;user-select:none;-webkit-user-select:none}.dev .body{fill:#1b1c1d}.dev .kb{fill:#2f3234;stroke:#4a4d4f}.dev .scr{fill:#08090a;stroke:#4a4d4f}.dev text{fill:#e9e8e2;font-size:13px;text-anchor:middle;pointer-events:none}.dev .cap{fill:#a9aba5;font-size:12px}.dev .sm{font-size:12px}.dev .xs{font-size:11px}.dev .s1{font-size:11px;fill:#a9dfff}.dev .s2{font-size:12px;fill:#fff}
 .dev .hit{fill:transparent}.dev .tr,.dev .va{fill:none;stroke-width:5;stroke-linecap:round}.dev .tr{stroke:#3f4244}.dev .kn{fill:#54585a}.dev .slot{fill:#0c0d0d}.dev .cap2{fill:#d5d4cd}.dev .c{cursor:pointer;outline:none}.dev .c:hover .kb,.dev .c:hover .kn,.dev .c:hover .scr{fill:#6b7073}.dev .c:hover .cap2{fill:#fff}.dev .pick .kb,.dev .pick .scr{stroke:var(--sel);stroke-width:3}.dev .pick .kn,.dev .pick .cap2{stroke:var(--sel);stroke-width:4}.dev .c:focus-visible .kb,.dev .c:focus-visible .kn,.dev .c:focus-visible .scr,.dev .c:focus-visible .cap2{stroke:#8fb7ff;stroke-width:4}
@@ -78,7 +79,7 @@ dialog footer{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 <div class="scroll"><div class="case" id="case"></div></div>
 <div class="foot">
 <section class="now"><h2>Now</h2><dl><dt>Connected</dt><dd id="conn">Nothing yet</dd><dt>Last note</dt><dd id="note">None</dd></dl></section>
-<section><h2>Keys</h2><ul class="ks"><li><kbd>A</kbd>–<kbd>;</kbd> play notes</li><li><kbd>Z</kbd> <kbd>X</kbd> octave</li><li><kbd>1</kbd>–<kbd>8</kbd> hold to retune one voice</li><li><kbd>N</kbd> stutter</li><li><kbd>9</kbd> <kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd> stutter 1/4 to 1/32</li><li><kbd>M</kbd> freeze</li><li><kbd>R</kbd> loop a knob</li><li><kbd>C</kbd> mutate</li><li><kbd>V</kbd> undo</li><li><kbd>,</kbd> journey</li><li><kbd>.</kbd> next scene now</li></ul></section>
+<section><h2>Keys</h2><ul class="ks"><li><kbd>A</kbd>–<kbd>;</kbd> root, or a chord</li><li><kbd>Z</kbd> <kbd>X</kbd> octave</li><li><kbd>1</kbd>–<kbd>8</kbd> hold to retune one voice</li><li><kbd>N</kbd> stutter</li><li><kbd>9</kbd> <kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd> stutter 1/4 to 1/32</li><li><kbd>M</kbd> freeze</li><li><kbd>R</kbd> loop a knob</li><li><kbd>C</kbd> mutate</li><li><kbd>V</kbd> undo</li><li><kbd>,</kbd> journey</li><li><kbd>.</kbd> next scene now</li></ul></section>
 <button class="b" id="help2">Open the guide</button></div>
 </main>
 <dialog id="guide" aria-labelledby="gt"><header><h2 id="gt">LCRain guide</h2><button class="b" id="guidex">Close</button></header><div class="gwrap"><nav id="gnav" aria-label="Guide sections"></nav><div id="gbody" tabindex="0"></div></div></dialog>
@@ -374,13 +375,13 @@ const post=m=>node&&node.port.postMessage(m);
    the voice's own pitch (lf), and for each chord of the progression which of those notes are chord tones (cm), how far its
    root is from the scene's root in scale steps (mv) and the sympathetic strings' tuning: the first twelve notes of the
    scale, or of the chord, from an octave above the root and below 2 kHz. at gives the chord for each bar of the progression */
-const pkC=new Map();
-function pack(g,v,lf){const sc=scName(g),key=[g.rootNote,sc,g.tuning,g.meter,g.dfollow>.5,g.sfollow>.5,...CK.map(k=>Math.round(g[k]*7)),...BK.map(k=>Math.round(g[k]*7)),...v.map(x=>x.semi)].join();let P=pkC.get(key);
- if(!P){const s=SCALES[sc],a=R(241).map(i=>i-120).filter(n=>s.includes(((n%12)+12)%12)),C=v.map(x=>nearest(a,x.semi)),at=n=>a[clamp(n,0,a.length-1)],st=new Float32Array(8*49);
-  v.forEach((x,i)=>{const b=logf(x,g);for(let d=-24;d<=24;d++)st[i*49+24+d]=d?logf({semi:at(C[i]+d)},g)-b:0});
+const pkC=new Map();let kc=null; /* a chord set from the MIDI keyboard, as pitch classes from the root, or null */
+function pack(g,v,lf){const sc=scName(g),key=[kc,g.rootNote,sc,g.tuning,g.meter,g.dfollow>.5,g.sfollow>.5,...CK.map(k=>Math.round(g[k]*7)),...BK.map(k=>Math.round(g[k]*7)),...v.map(x=>x.semi)].join();let P=pkC.get(key);
+ if(!P){const s=kc||SCALES[sc],a=R(241).map(i=>i-120).filter(n=>s.includes(((n%12)+12)%12)),C=v.map(x=>nearest(a,x.semi)),at=n=>a[clamp(n,0,a.length-1)],st=new Float32Array(8*49);
+  v.forEach((x,i)=>{const b=logf(x,g);for(let d=-24;d<=24;d++)st[i*49+24+d]=d||kc?logf({semi:at(C[i]+d)},g)-b:0});
   const sym=pcs=>{const o=[];for(let n=12;n<84&&o.length<12;n++)if(pcs.includes(n%12)){const f=logf({semi:n},g);if(f<11)o.push(f)}return Float32Array.from(o)},ss=sym(s);
-  let slots=R(8).filter(k=>Math.round(g[CK[k]]*7)>0);const none=!slots.length;if(none)slots=[0];
-  const ch=slots.map(k=>{const c=chordOf(g,none?1:Math.round(g[CK[k]]*7)),cm=new Uint8Array(8*49);v.forEach((x,i)=>{for(let d=-24;d<=24;d++)cm[i*49+24+d]=c.pcs.includes(((at(C[i]+d)%12)+12)%12)?1:0});return{cm,mv:none?0:c.mv,sym:g.sfollow>.5?sym(c.pcs):ss}});
+  let slots=kc?[]:R(8).filter(k=>Math.round(g[CK[k]]*7)>0);const none=!slots.length;if(none)slots=[0];
+  const ch=slots.map(k=>{const c=kc?{pcs:kc,mv:0}:chordOf(g,none?1:Math.round(g[CK[k]]*7)),cm=new Uint8Array(8*49);v.forEach((x,i)=>{for(let d=-24;d<=24;d++)cm[i*49+24+d]=c.pcs.includes(((at(C[i]+d)%12)+12)%12)?1:0});return{cm,mv:none?0:c.mv,sym:g.sfollow>.5?sym(c.pcs):ss}});
   const bars=[];slots.forEach((k,j)=>{for(let n=none?1:GP[BK[k]][2](g[BK[k]]);n>0;n--)bars.push(j)});
   P={st,sl:s.length,ch,at:Uint8Array.from(bars),slot:none?[-1]:slots,meter:GP.meter[2](g.meter),df:g.dfollow>.5?1:0};if(pkC.size>40)pkC.clear();pkC.set(key,P)}
  return{...P,lf:Float32Array.from(lf)}}
@@ -414,7 +415,7 @@ async function start(){bad='';if(lib.st==='ask')libOpen(true);$('#play').disable
  try{ac=new AudioContext({latencyHint:'balanced'});const ix=k=>JSON.stringify(Object.fromEntries(k.map((x,i)=>[x,i])));
   /* a data URL, because Chrome refuses blob worklets on file:// pages */const u='data:text/javascript;charset=utf-8,'+encodeURIComponent(`const VI=${ix(VK)},GI=${ix(GK)};\n`+ENGINE);await ac.audioWorklet.addModule(u);
   node=new AudioWorkletNode(ac,'lcrain',{numberOfInputs:0,outputChannelCount:[2]});node.connect(ac.destination);node.onprocessorerror=()=>say(bad='The sound engine stopped. Reload the page to restart it.');
-  navigator.storage?.persist?.().catch(()=>{});node.port.onmessage=e=>{const d=e.data;if(d.chunk){recChunk(d.chunk,d.stems);if(d.end)recEnd()}else{const c=M.ch;M=d;meter=true;if(d.ch!==c)touchUI();tick()}};push();post({stems});await ac.resume();$('#rec').disabled=false;toggle()}
+  navigator.storage?.persist?.().catch(()=>{});node.port.onmessage=e=>{const d=e.data;if(d.chunk){recChunk(d.chunk,d.stems);if(d.end){if(take)take.mid=d.mid;recEnd()}}else{const c=M.ch;M=d;meter=true;if(d.ch!==c)touchUI();tick()}};push();post({stems});await ac.resume();$('#rec').disabled=false;toggle()}
  catch(e){console.error(e.stack||e);node=null;ac?.close();say(bad='Sound could not start: '+e.message)}
  $('#play').disabled=false;midi()}
 let bad='';const say=t=>$('#status').textContent=bad||t;
@@ -426,7 +427,7 @@ const dbDo=(mode,fn)=>DB().then(d=>new Promise((ok,no)=>{const x=d.transaction([
 const keysOf=(id,p)=>p==null?IDBKeyRange.bound([id],[id,[]]):IDBKeyRange.bound([id,p],[id,p,[]]),takeInfo=(T,saved)=>({stems:!!T.tr,id:T.id,sr:T.sr,part:T.part,beat:Date.now(),saved:!!saved}),dropTake=id=>dbDo('readwrite',(c,k)=>{c.delete(keysOf(id));k.delete(id)});
 const hms=s=>{s=Math.floor(s);const z=x=>String(x).padStart(2,'0'),h=Math.floor(s/3600);return h?`${h}:${z(Math.floor(s/60)%60)}:${z(s%60)}`:`${Math.floor(s/60)}:${z(s%60)}`};
 function record(){if(!node)return;recOn=!recOn;stopAt=0;
- if(recOn){if(takeDone)dropTake(takeDone.id).catch(()=>{});takeDone=null;again(null);take={id:Date.now(),sr:ac.sampleRate,part:1,i:0,bytes:0,total:0,buf:[],n:0,mem:[],q:Promise.resolve(),warned:false,tr:stems?TRACKS.map(()=>({buf:[],on:false})):null};post({stems});post({rec:1});const rate=ac.sampleRate*(6+(stems?8*(1+S().v.filter(v=>v.on).length):0));
+ if(recOn){if(takeDone)dropTake(takeDone.id).catch(()=>{});takeDone=null;again(null);take={id:Date.now(),sr:ac.sampleRate,part:1,i:0,bytes:0,total:0,buf:[],n:0,mem:[],q:Promise.resolve(),warned:false,tr:stems?TRACKS.map(()=>({buf:[],on:false})):null};post({stems});post({rec:1});take.meter=GP.meter[2](S().g.meter);const rate=ac.sampleRate*(6+(stems?8*(1+S().v.filter(v=>v.on).length):0));
   navigator.storage?.estimate?.().then(e=>{const m=(e.quota-e.usage)/rate/60;if(recOn&&m<60)say(`There is only room for about ${Math.floor(m)} minutes of recording on this disk.`)}).catch(()=>{})}
  else post({rec:0});touchUI()}
 /* separate files are 32-bit float; a track with nothing in it is stored as a length only, and written out as silence */
@@ -437,13 +438,26 @@ function recChunk(f,st){const T=take;if(!T)return;if(T.tr)T.tr.forEach((x,k)=>{c
 function recFlush(T){if(!T.n)return;const i=T.i++,p=T.part,xs=[{p,i,b:new Blob(T.buf)}];T.buf=[];T.n=0;
  if(T.tr)T.tr.forEach((x,k)=>{const n=x.buf.reduce((s,a)=>s+(a.byteLength??a),0);xs.push({p:trackPart(k,p),i,n,b:x.on?new Blob(x.buf.map(a=>typeof a==='number'?new Uint8Array(a):a)):null});x.buf=[];x.on=false});
  T.q=T.q.then(()=>dbDo('readwrite',(c,k)=>{k.put(takeInfo(T),T.id);for(const x of xs)c.put(x,[T.id,x.p,i])})).catch(()=>{T.mem.push(...xs);if(!T.warned){T.warned=true;say('Chrome couldn’t write the recording to disk, so it’s being kept in memory. Stop soon to be safe.')}})}
-function recEnd(){const T=take;take=null;if(!T)return;recFlush(T);T.q=T.q.then(()=>saveTracks(T,T.part,T.part>1)).then(()=>{takeDone=T;dbDo('readwrite',(c,k)=>k.put(takeInfo(T,true),T.id)).catch(()=>{});say(`${T.saved>1?T.saved+' files':'Recording'} saved to your downloads folder (${hms(T.total/T.sr/6)}).${T.saved>1?' If Chrome asks, allow it to download multiple files.':''}`);again('Save again',()=>saveAll(T))}).catch(e=>say('The recording could not be saved: '+e.message))}
+function recEnd(){const T=take;take=null;if(!T)return;recFlush(T);T.q=T.q.then(()=>saveTracks(T,T.part,T.part>1)).then(()=>saveMidi(T)).then(()=>{takeDone=T;dbDo('readwrite',(c,k)=>k.put(takeInfo(T,true),T.id)).catch(()=>{});say(`${T.saved>1?T.saved+' files':'Recording'} saved to your downloads folder (${hms(T.total/T.sr/6)}).${T.saved>1?' If Chrome asks, allow it to download multiple files.':''}`);again('Save again',()=>saveAll(T))}).catch(e=>say('The recording could not be saved: '+e.message))}
 async function saveTracks(T,p,many){await savePart(T,p,many);if(T.tr)for(let k=0;k<TRACKS.length;k++)await savePart(T,p,many,k)}
 const zeros=new Map(),silence=n=>{if(!zeros.has(n))zeros.set(n,new Blob([new Uint8Array(n)]));return zeros.get(n)};
 async function savePart(T,p,many,k){const part=p;if(k!=null)p=trackPart(k,p);const a=await dbDo('readonly',c=>c.getAll(keysOf(T.id,p))).catch(()=>[]),l=[...a,...T.mem.filter(m=>m.p===p)].sort((x,y)=>x.i-y.i);if(!a.some(x=>x.b)&&!T.mem.some(x=>x.p===p&&x.b))return;const bl=l.map(x=>x.b||silence(x.n)),n=bl.reduce((s,b)=>s+b.size,0);if(!n)return;
  const fl=k!=null,H=fl?58:44,B=fl?8:6,h=new DataView(new ArrayBuffer(H)),w=(o,s)=>[...s].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');h.setUint32(4,H-8+n,true);w(8,'WAVEfmt ');h.setUint32(16,fl?18:16,true);h.setUint16(20,fl?3:1,true);h.setUint16(22,2,true);h.setUint32(24,T.sr,true);h.setUint32(28,T.sr*B,true);h.setUint16(32,B,true);h.setUint16(34,B*4,true);if(fl){w(38,'fact');h.setUint32(42,4,true);h.setUint32(46,n/8,true)}w(H-8,'data');h.setUint32(H-4,n,true);
- const e=el('a'),d=new Date(T.id),z=x=>String(x).padStart(2,'0');e.href=URL.createObjectURL(new Blob([h,...bl],{type:'audio/wav'}));e.download=`lcrain-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}${T.tr?'-'+(fl?TRACKS[k]:'mix'):''}${many?'-part'+part:''}.wav`;T.saved=(T.saved||0)+1;e.click();setTimeout(()=>URL.revokeObjectURL(e.href),3600000);await new Promise(q=>setTimeout(q,500))}
-async function saveAll(T){T.saved=0;for(let p=1;p<=T.part;p++)await saveTracks(T,p,T.part>1)}
+ const e=el('a');e.href=URL.createObjectURL(new Blob([h,...bl],{type:'audio/wav'}));e.download=`${takeName(T)}${T.tr?'-'+(fl?TRACKS[k]:'mix'):''}${many?'-part'+part:''}.wav`;T.saved=(T.saved||0)+1;e.click();setTimeout(()=>URL.revokeObjectURL(e.href),3600000);await new Promise(q=>setTimeout(q,500))}
+async function saveAll(T){T.saved=0;for(let p=1;p<=T.part;p++)await saveTracks(T,p,T.part>1);await saveMidi(T)}
+const takeName=T=>{const d=new Date(T.id),z=x=>String(x).padStart(2,'0');return`lcrain-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`};
+/* the notes of a take as a standard MIDI file: a tempo track, then one track (and channel) for each voice that played */
+function midiFile(L,meter=4){const Q=480,tk=b=>Math.max(0,Math.round(b*Q)),vl=n=>{const o=[n&127];while(n>>=7)o.unshift(n&127|128);return o},
+ str=s=>[...s].map(c=>c.charCodeAt(0)&127),chunk=(id,b)=>[...str(id),b.length>>>24&255,b.length>>16&255,b.length>>8&255,b.length&255,...b],
+ track=ev=>{ev.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let t=0;const o=[];for(const [at,,b] of ev){o.push(...vl(at-t),...b);t=at}o.push(0,0xFF,0x2F,0);return chunk('MTrk',o)},
+ name=s=>[0xFF,3,s.length,...str(s)];
+ const tempo=[[0,0,name('LCRain')],[0,0,[0xFF,0x58,4,meter,2,24,8]],...(L.t.length?L.t:[[0,120]]).map(([b,bpm])=>{const u=Math.round(6e7/Math.max(1,bpm));return[tk(b),1,[0xFF,0x51,3,u>>16&255,u>>8&255,u&255]]})],tr=[track(tempo)];
+ for(let i=0;i<8;i++){const ns=L.n.filter(n=>n[0]===i).map(n=>[tk(n[1]),Math.max(1,tk(n[4])),Math.min(127,Math.max(0,n[2])),Math.min(127,Math.max(1,Math.round(n[3]*127)))]).sort((a,b)=>a[0]-b[0]);if(!ns.length)continue;
+  /* a note cut short by the next one on the same key, so no key is struck while it is still down */
+  const last=new Map();for(const n of ns){const p=last.get(n[2]);if(p&&p[0]+p[1]>n[0])p[1]=Math.max(0,n[0]-p[0]);last.set(n[2],n)}
+  const ev=[[0,0,name('Voice '+(i+1))]];for(const [at,len,k,v] of ns){if(!len)continue;ev.push([at,2,[0x90|i,k,v]],[at+len,1,[0x80|i,k,0]])}tr.push(track(ev))}
+ return tr.length>1?new Uint8Array([...chunk('MThd',[0,1,0,tr.length,Q>>8,Q&255]),...tr.flat()]):null}
+async function saveMidi(T){const b=T.mid&&midiFile(T.mid,T.meter);if(!b)return;const e=el('a');e.href=URL.createObjectURL(new Blob([b],{type:'audio/midi'}));e.download=takeName(T)+'-notes.mid';T.saved=(T.saved||0)+1;e.click();setTimeout(()=>URL.revokeObjectURL(e.href),3600000);await new Promise(q=>setTimeout(q,500))}
 function again(label,fn){const b=$('#again');b.hidden=!label;if(label){b.textContent=label;b.onclick=fn}}
 /* on opening: clear recordings that were saved, offer any that were cut off; a fresh heartbeat means another tab is still recording */
 async function recoverable(){const a=await dbDo('readonly',(c,k)=>k.getAll()).catch(()=>[]);let T=null;for(const x of a||[]){if(x.saved)dropTake(x.id).catch(()=>{});else if(Date.now()-x.beat>15000)T=x}
@@ -452,8 +466,18 @@ addEventListener('beforeunload',e=>{if(recOn){recFlush(take);e.preventDefault()}
 /* ---- actions ---- */
 const voiceToggle=i=>{byHand(i+'.on');S().v[i].on=!S().v[i].on;touch()},select=i=>{sel=i;touch()},go=d=>goto((cur+d+8)%8);
 const held=new Map();
+/* the MIDI keyboard never plays notes. One key moves the root (or retunes the voices whose Select buttons are held).
+   Two or more keys struck together become the chord every voice picks its notes from, in place of the scene's scale and
+   progression, until one key alone is played again */
+const keys=new Set();let keyT=null,keyNew=[];
+function keyDown(n){keys.add(n);keyNew.push(n);if(!keyT)keyT=setTimeout(keyGo,45)}
+function keyUp(n){keys.delete(n)}
+function keyGo(){keyT=null;const nw=keyNew;keyNew=[];const all=[...new Set([...keys,...nw])].sort((a,b)=>a-b);if(!all.length)return;
+ if(all.length===1||heldVoices().length)return play(nw[nw.length-1]);
+ const r=S().g.rootNote,pcs=[...new Set(all.map(k=>((k-r)%12+12)%12))].sort((a,b)=>a-b);kc=pcs;
+ $('#note').textContent=`Chord ${all.map(k=>NOTES[k%12]).filter((x,i,a)=>a.indexOf(x)===i).join(' ')}. One key goes back to the progression`;touch()}
 function play(n){const h=[...new Set(held.values())];if(h.length){h.forEach(i=>{const v=S().v[i];v.semi=n-S().g.rootNote;byHand(i+'.lf');syncPitch(v)});$('#note').textContent=`Voice ${h.map(i=>i+1).join(', ')} retuned to ${nn(n)}`}
- else{moveRoot(n);syncRoot();$('#note').textContent='Root is now '+nn(n)}touch()}
+ else{const had=kc;kc=null;moveRoot(n);syncRoot();$('#note').textContent='Root is now '+nn(n)+(had?'. Back to the progression':'')}touch()}
 /* ---- mutate and undo: both travel over the morph time, like a scene change ---- */
 const undo=[],SAFE=new Set('pitch character vtype action level atk rel gsend root scale tuning glide lowcut master tempo freeze ghold gtape size gmix width meter dfollow sfollow'.split(' ').concat(GK.filter(k=>k[0]==='x'),DV,CK,BK));
 /* patterns change in their own steps: often a new seed and a hit or a turn more or less, now and then a new step count, rate or shape */
@@ -598,12 +622,12 @@ const clkOff=()=>{clearTimeout(clkT);if(clk){clk=null;post({clk:null});touchUI()
 /* MIDI Start restarts every pattern on the first beat, so they line up with the other program's bars */
 function onClock(b,t){if(b===0xFA){beatTick=0;ticks=[];clkGo=true}if(b!==0xF8)return;ticks.push(t);if(ticks.length>49)ticks.shift();
  if(ticks.length>12&&beatTick%6===0){const bpm=60000*(ticks.length-1)/24/(t-ticks[0]);if(bpm>10&&bpm<400){const ch=!clk||Math.abs(clk.bpm-bpm)>.5;clk={bpm,beat:beatTick/24};post(clkGo?{clk,reset:1,org:0}:{clk});clkGo=false;if(ch)touchUI()}}beatTick++;clearTimeout(clkT);clkT=setTimeout(clkOff,2000)}
-function wire(){for(const p of access.inputs.values())p.onmidimessage=p===U.mk3.in?e=>rx3(U.mk3,e.data):p===U.mk2.in?e=>rx2(U.mk2,e.data):!is3(p.name)&&!/^Launch Control XL/i.test(p.name)&&(keyOn(p.name)||p.name===clkPort)?e=>{const d=e.data,s=d[0]>>4;if(d[0]>=0xF8){if(p.name===clkPort)onClock(d[0],e.timeStamp||performance.now());return}if(!keyOn(p.name))return;if((d[0]&15)===9)return;if(s===9&&d[2])play(d[1]);if(s===14)post({bend:((d[2]<<7|d[1])-8192)/8192})}:null}
+function wire(){for(const p of access.inputs.values())p.onmidimessage=p===U.mk3.in?e=>rx3(U.mk3,e.data):p===U.mk2.in?e=>rx2(U.mk2,e.data):!is3(p.name)&&!/^Launch Control XL/i.test(p.name)&&(keyOn(p.name)||p.name===clkPort)?e=>{const d=e.data,s=d[0]>>4;if(d[0]>=0xF8){if(p.name===clkPort)onClock(d[0],e.timeStamp||performance.now());return}if(!keyOn(p.name))return;if((d[0]&15)===9)return;if(s===9&&d[2])keyDown(d[1]);else if(s===8||s===9)keyUp(d[1]);if(s===14)post({bend:((d[2]<<7|d[1])-8192)/8192})}:null}
 /* ---- computer keyboard ---- */
 const KK=['KeyA','KeyW','KeyS','KeyE','KeyD','KeyF','KeyT','KeyG','KeyY','KeyH','KeyU','KeyJ','KeyK','KeyO','KeyL','KeyP','Semicolon'];let oct=2;
 addEventListener('keydown',e=>{if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||e.target.matches('select,input[type=text]'))return;const g=/^Digit([1-8])$/.exec(e.code);if(g){held.set('pc'+g[1],g[1]-1);return select(g[1]-1)}
- if(e.code==='KeyZ'||e.code==='KeyX'){oct=clamp(oct+(e.code==='KeyX'?1:-1),0,6);$('#note').textContent='Computer keys start at C'+oct;return}if(e.code==='KeyC')return mutateDown();if(e.code==='KeyV')return undoMutate();if(e.code==='KeyR')return motionDown();if(e.code==='KeyN')return stut('kN',true);const ri=RK.indexOf(e.code);if(ri>=0)return stut('k'+ri,true,ri);if(e.code==='KeyM')return frz('kM',true);if(e.code==='Comma')return journey();if(e.code==='Period')return jSkip();const i=KK.indexOf(e.code);if(i>=0)play((oct+1)*12+i)});
-addEventListener('keyup',e=>{const g=/^Digit([1-8])$/.exec(e.code);if(g)held.delete('pc'+g[1]);if(e.code==='KeyC')mutateUp();if(e.code==='KeyR')finishMotion();if(e.code==='KeyN')stut('kN',false);const ri=RK.indexOf(e.code);if(ri>=0)stut('k'+ri,false);if(e.code==='KeyM')frz('kM',false)});addEventListener('blur',()=>{mutateUp(true);finishMotion();stutOff();for(const k of held.keys())if(k.startsWith('pc'))held.delete(k)});
+ if(e.code==='KeyZ'||e.code==='KeyX'){keys.clear();oct=clamp(oct+(e.code==='KeyX'?1:-1),0,6);$('#note').textContent='Computer keys start at C'+oct;return}if(e.code==='KeyC')return mutateDown();if(e.code==='KeyV')return undoMutate();if(e.code==='KeyR')return motionDown();if(e.code==='KeyN')return stut('kN',true);const ri=RK.indexOf(e.code);if(ri>=0)return stut('k'+ri,true,ri);if(e.code==='KeyM')return frz('kM',true);if(e.code==='Comma')return journey();if(e.code==='Period')return jSkip();const i=KK.indexOf(e.code);if(i>=0)keyDown((oct+1)*12+i)});
+addEventListener('keyup',e=>{const ki=KK.indexOf(e.code);if(ki>=0)keyUp((oct+1)*12+ki);const g=/^Digit([1-8])$/.exec(e.code);if(g)held.delete('pc'+g[1]);if(e.code==='KeyC')mutateUp();if(e.code==='KeyR')finishMotion();if(e.code==='KeyN')stut('kN',false);const ri=RK.indexOf(e.code);if(ri>=0)stut('k'+ri,false);if(e.code==='KeyM')frz('kM',false)});addEventListener('blur',()=>{keys.clear();mutateUp(true);finishMotion();stutOff();for(const k of held.keys())if(k.startsWith('pc'))held.delete(k)});
 /* ---- screen ---- */
 const E={heads:[],knobs:[],labs:[],faders:[],on:[],sel:[],tabs:[]};
 function drag(e,getB){e.tabIndex=0;e.setAttribute('role','slider');e.setAttribute('aria-valuemin',0);e.setAttribute('aria-valuemax',100);let y,x;
