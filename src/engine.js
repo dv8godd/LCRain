@@ -88,8 +88,12 @@ class Rain extends AudioWorkletProcessor{
   if(m.clk!==undefined){this.ext=m.clk;if(m.clk){const d=m.clk.beat-this.beat;this.beat+=Math.abs(d)>.5?d:d*.3}}
   if(m.reset)this.reset(m.org);
   if(m.stems!=null&&!this.rec)this.setStems(m.stems);
-  if(m.rec===1)this.newRec();
-  if(m.rec===0&&this.rec){const n=this.rp*2;this.port.postMessage({chunk:this.rec.slice(0,n),stems:this.sr_&&this.sr_.map((b,i)=>this.su[i]?b.slice(0,n):null),end:1});this.rec=this.sr_=null}}
+  if(m.rec===1){this.newRec();this.mlog={b0:this.beat,n:[],t:[],bpm:0};this.dn=new Int16Array(8).fill(-1);this.db=new Float64Array(8)}
+  if(m.rec===0&&this.rec){const n=this.rp*2;for(let i=0;i<8;i++)this.droneNote(i,-1);this.port.postMessage({chunk:this.rec.slice(0,n),stems:this.sr_&&this.sr_.map((b,i)=>this.su[i]?b.slice(0,n):null),end:1,mid:this.mlog});this.rec=this.sr_=this.mlog=null}}
+ /* ---- the notes as MIDI, logged while recording: [voice, start beat from the start of the take, note, velocity, length in beats] ---- */
+ midiOf(lp){return Math.round(69+12*(lp+this.oupT-Math.log2(440)))}
+ /* a drone voice's held note: closes the one sounding and starts n (-1 for none) */
+ droneNote(i,n){const L=this.mlog;if(!L||n===this.dn[i])return;const b=this.beat-L.b0;if(this.dn[i]>=0)L.n.push([i,this.db[i],this.dn[i],.8,Math.max(.01,b-this.db[i])]);this.dn[i]=n;this.db[i]=b}
  newRec(){this.rec=new Float32Array(REC);this.sr_=this.stem?R_(9).map(()=>new Float32Array(REC)):null;this.su=new Uint8Array(9);this.rp=0}
  /* for separate files, each voice gets its own pair of glitch channels (4 to 19), so it breaks up exactly as it does in the mix */
  setStems(on){this.stem=on?1:0;this.gb.length=4;this.go.length=2;if(on){for(let i=0;i<16;i++){this.gb.push(new Float32Array(this.gn));this.go.push(new Float32Array(this.gn))}}}
@@ -231,9 +235,9 @@ class Rain extends AudioWorkletProcessor{
     t+=hs(s,i,n,H_DRIFT)*drift*dur*.3;
     /* Ratchet: the hit becomes a quick burst of two to four */
     const rn=hs(s,i,n,H_RAT)<Math.max(this.P(i,'ratch'),p.fa*this.G('xfrat'))?2+Math.floor(hs(s,i,n,H_RATN)*3):1;
-    for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,f:lp,v:vel*Math.pow(.8,j),p:pos})}
+    for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,f:lp,v:vel*Math.pow(.8,j),p:pos,d:dur/rn})}
    v.n=n+1;v.nb=len>0?this.org+(Math.floor((B-this.org)/len+1e-6)+1)*len:B+dur}
-  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play){out.push([e.f,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)]);v.lit=e.p??-1;v.litc++}}else keep.push(e)}v.q=keep}
+  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play){out.push([e.f,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)]);v.lit=e.p??-1;v.litc++;const L=this.mlog;if(L)L.n.push([i,Math.max(0,e.b-L.b0),this.midiOf(e.f),e.v,e.d||.25])}}else keep.push(e)}v.q=keep}
   return out.sort((a,b)=>a[2]-b[2])}
  /* the voice's slow modulation, shared by both voice types: moves V.m toward the chosen shape at phase V.lp */
  wave(i,V,rate,bt){const lp=V.lp,h=(1-Math.cos(Math.PI*lp))/2,sh=this.P(i,'shape')*5,a=Math.min(4,sh|0),fr=sh-a;
@@ -433,6 +437,8 @@ class Rain extends AudioWorkletProcessor{
   const bpm=this.ext?this.ext.bpm:G('tempo');this.bps=bpm/60;
   this.padTick(bt);
   for(let i=0;i<8;i++){const p=this.voice(i);this.pk[i]=Math.max(p,this.pk[i]*.97)} /* meters fall slowly, so each pluck shows */
+  if(this.mlog){const L=this.mlog;if(Math.abs(bpm-L.bpm)>.25){L.bpm=bpm;L.t.push([Math.max(0,this.beat-L.b0),bpm])}
+   for(let i=0;i<8;i++)this.droneNote(i,this.gateOn&&this.on[i]&&this.T(i,'vtype')>.5?this.midiOf(this.lf[i]+this.droneOff(i)):-1)}
   this.beat+=bt*this.bps;
   this.glitch();
   const g0=this.gate;this.gate=this.gateOn?Math.min(1,g0+bt/4):Math.max(0,g0-bt/6);
