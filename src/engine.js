@@ -2,7 +2,7 @@
    Eight voices on one shared clock, run as one AudioWorklet. A voice is either a Pluck or a Drone.
    A pluck voice runs its own generative pattern: a Euclidean rhythm thinned by Chance and broken up by
    Ratchet, Swing and Drift, playing notes from the shared scale chosen by Shape from a loop of random
-   values that Change slowly rewrites. Every pattern choice is a hash of the voice's seed and the step
+   values that Change slowly rewrites, pulled toward the chord of the scene's progression. Every pattern choice is a hash of the voice's seed and the step
    number, so a scene starts and drifts the same way each time it plays. Each note blends five sounds:
    String (a Karplus-Strong plucked string), Tine (tuned resonators struck by a click), Glass (two-operator
    FM with an inharmonic ratio), Analog (saws and a square through a resonant filter) and Broken
@@ -32,7 +32,7 @@ const hs=(s,i,n,k)=>{let x=Math.imul(s+0x9e3779b9|0,0x85ebca6b)^Math.imul(i+1,0x
 /* Euclidean rhythm: spreads h hits as evenly as possible over n steps, starting r steps in */
 const euc=(p,n,h,r)=>h>0&&(((p+r)%n)*h)%n<h;
 /* purposes for hs, so each kind of choice draws from its own stream */
-const H_MUT=1,H_NEW=2,H_CH=3,H_VEL=4,H_DRIFT=5,H_RAT=6,H_RATN=7,H_FREE=8,H_INIT=9;
+const H_MUT=1,H_NEW=2,H_CH=3,H_VEL=4,H_DRIFT=5,H_RAT=6,H_RATN=7,H_FREE=8,H_INIT=9,H_MORPH=10,H_MOVE=11,H_FAV=12,H_FAV2=13;
 /* the Tine's three modes, as a free-clamped bar vibrates, each dying away faster than the one below */
 const TR=[1,6.27,17.55],TD=[1,.22,.07];
 /* sixty decibels down in t seconds, per sample */
@@ -47,11 +47,11 @@ const newNote=()=>({on:0,age:0,vel:0,f:0,wS:0,wT:0,wG:0,wA:0,wB:0,gl:1,gr:1,
 const newDrone=i=>({env:0,lf:null,lp:Math.random(),r0:Math.random()*2-1,r1:Math.random()*2-1,m:0,pu:new Float64Array(8).map(Math.random),wa:new Float64Array(3).map(Math.random),lu:new Float64Array(6).map(Math.random),da:new Float64Array(3),sub:0,fm:0,last:0,w:new Float64Array(7),gl:0,gr:0,lz:0,rz:0,n1:0,n2:0,f:new Float64Array(8),seed:i*7.31,dc:[0,0],am:new Float32Array(N),lz3:[1+i,2,20+i],chao:0,bm:1,bg:1,bgs:1,b1:0,b2:0,y1:0,y2:0});
 class Rain extends AudioWorkletProcessor{
  constructor(){super();
-  this.tg=null;this.c=null;this.lf=new Float32Array(8);this.on=new Uint8Array(8);this.st=null;this.cm=null;this.sl=7;this.sym=null;
+  this.tg=null;this.c=null;this.lf=new Float32Array(8);this.on=new Uint8Array(8);this.H=null;this.Hf=null;this.tf=null;this.mp=1;this.sym=null;
   this.gate=0;this.gateOn=0;this.beat=0;this.bps=1;this.ext=null;this.bend=0;this.bendT=0;this.man=0;this.mr=.5;this.mrc=0;this.fx=0;this.mmode=0;this.time=Math.random()*500;this.org=0;
   /* per voice: drone state, pattern state, notes, the shaping filters, its stereo output and its peak */
   this.dv=R_(8).map(newDrone);
-  this.pv=R_(8).map(()=>({n:0,nb:0,q:[],u:new Float32Array(MAXS),seed:-1,m:0,lp:Math.random(),r0:0,r1:0,lz3:[1,2,20],chao:0}));
+  this.pv=R_(8).map(()=>({n:0,nb:0,q:[],u:new Float32Array(MAXS),uf:new Float32Array(MAXS),seed:-1,sf:-1,m:0,lp:Math.random(),r0:0,r1:0,lz3:[1,2,20],chao:0}));
   this.notes=R_(8).map(()=>R_(NP).map(newNote));this.bz=R_(8).map(()=>new Float64Array(8));this.dc=R_(8).map(()=>new Float64Array(4));
   this.out=R_(8).map(()=>new Float32Array(N));this.pk=new Float32Array(8);this.bus=new Float64Array(8);this.quiet=new Uint8Array(8);
   this.pa=new Float32Array(N);this.pb=new Float32Array(N);this.vL=new Float32Array(N);this.vR=new Float32Array(N);
@@ -71,8 +71,8 @@ class Rain extends AudioWorkletProcessor{
   this.rec=null;this.sr_=null;this.su=null;this.rp=0;this.cnt=0;
   this.port.onmessage=e=>this.msg(e.data)}
  msg(m){
-  if(m.p){if(!this.tg)this.c=Float64Array.from(m.p);this.tg=m.p;this.lf=m.lf;this.on=m.on}
-  if(m.st){this.st=m.st;this.cm=m.cm;this.sl=m.sl}if(m.sym)this.sym=m.sym;
+  if(m.p){if(!this.tg)this.c=Float64Array.from(m.p);this.tg=m.p;this.lf=m.lf;this.on=m.on;this.tf=m.tf||null;this.mp=m.mp==null?1:m.mp}
+  if(m.H){this.H=m.H;this.Hf=m.Hf||null}
   if(m.gate!=null)this.gateOn=m.gate;if(m.man!=null)this.man=m.man;if(m.mr!=null){if(m.mr!==this.mr)this.mrc=1;this.mr=m.mr}if(m.fx!=null)this.fx=m.fx;if(m.bend!=null)this.bendT=m.bend;
   if(m.clk!==undefined){this.ext=m.clk;if(m.clk){const d=m.clk.beat-this.beat;this.beat+=Math.abs(d)>.5?d:d*.3}}
   if(m.reset)this.reset(m.org);
@@ -90,10 +90,10 @@ class Rain extends AudioWorkletProcessor{
  T(i,k){return this.tg[i*NV+VI[k]]}
  rnd(){let x=this.seed;x^=x<<13;x^=x>>>17;x^=x<<5;this.seed=x>>>0;return this.seed/4294967296*2-1}
  /* ---- pluck voices ---- */
- /* starts note o on voice i: d is the scale step from the voice's note, v the velocity, m the voice's modulation now */
- pluck(o,i,d,v,m){
+ /* starts note o on voice i: lp is its pitch as log2 of the frequency, v the velocity, m the voice's modulation now */
+ pluck(o,i,lp,v,m){
   const P=k=>this.P(i,k),dr=P('drift')*this.G('gdrift')*16*(Math.random()*2-1);
-  const off=this.st?this.st[i*SW+SD+cl(d,-SD,SD)]:d/12,f=cl(Math.pow(2,this.lf[i]+off+(P('fine')+this.bend*200+dr+m*P('mPitch')*100)/1200),FMIN,SR*.3);
+  const f=cl(Math.pow(2,lp+(P('fine')+this.bend*200+dr+m*P('mPitch')*100)/1200),FMIN,SR*.3);
   const tone=cl(P('timbre')+m*P('mTimbre')*.5,0,1),dec=Math.max(.02,P('sdec')),pick=P('pick'),h=cl(pick*.6+v*.4,0,1),q=x=>x<.002?0:x;
   o.on=1;o.age=0;o.vel=v;o.f=f;o.wS=q(P('pure'));o.wT=q(P('warm'));o.wG=q(P('lush'));o.wA=q(P('dark'));o.wB=q(P('broken'));
   /* Spread places each note a little differently */
@@ -155,48 +155,70 @@ class Rain extends AudioWorkletProcessor{
   /* a note that has died away frees its slot */
   if(!steal&&o.age>SR*.05&&peak<2e-5)o.on=0}
  /* every pattern starts again from its first step on the next beat, or on beat org */
- reset(org){this.org=org!=null?org:Math.ceil(this.beat+.05);for(const v of this.pv){v.n=0;v.nb=this.org;v.q.length=0;v.seed=-1}}
+ reset(org){this.org=org!=null?org:Math.ceil(this.beat+.05);for(const v of this.pv){v.n=0;v.nb=this.org;v.q.length=0;v.seed=v.sf=-1}}
  /* the first grid line of voice i at or after beat b, and the step number it falls on */
  snap(i,v,b){const len=this.T(i,'grid');if(len>0){const m=Math.max(0,Math.ceil((b-this.org)/len-1e-6));v.nb=this.org+m*len;v.n=m}else{v.nb=Math.max(b,this.org)}}
  /* the random values the voice's notes come from, as they stand when the pattern starts */
- reseed(i,v,s){v.seed=s;for(let p=0;p<MAXS;p++)v.u[p]=hs(s,i,p,H_INIT)}
- /* voice i's note for pattern step pos: the Shape walks through the hits of the loop, each taking
+ reseed(u,i,s){for(let p=0;p<MAXS;p++)u[p]=hs(s,i,p,H_INIT)}
+ /* ---- harmony: a pack (H) holds a scene's scale and chord progression, worked out by the page.
+    For each chord: which notes around each voice are chord tones (cm), how many scale steps its root
+    is from the scene's root (mv), and the sympathetic strings' tuning. During a morph there are two packs ---- */
+ /* the chord of pack H at beat b, its place in the progression (k) and a count of chords since the pattern started (ci) */
+ chordAt(H,b){const bar=Math.floor((b-this.org)/H.meter+1e-6),T=H.at.length,x=((bar%T)+T)%T,k=H.at[x];return{c:H.ch[k],k,ci:Math.floor(bar/T)*H.ch.length+k}}
+ /* the pack that sounds now, for things that can't choose note by note: the one being left until halfway through a morph */
+ nowH(){return this.mp<.5&&this.Hf?this.Hf:this.H}
+ /* the pattern settings of voice i from the scene it is heading to, or during a morph (f) from the one it is leaving */
+ pat(i,v,f){const t=f?this.tf:this.tg,o=i*NV,q=k=>t[o+VI[k]],st=cl(Math.round(q('steps')),1,MAXS);
+  return{len:q('grid'),st,h:Math.min(st,Math.round(q('hits'))),r:Math.round(q('rot'))%st,s:Math.round(q('seed')),sh:Math.round(q('nshape')),span:q('span'),u:f?v.uf:v.u}}
+ /* voice i's note for pattern step pos with settings p: the Shape walks through the hits of the loop, each taking
     its next note from the random value stored at its step. Returns a scale step from the voice's note */
- note(i,v,pos,n,h,r){const sh=Math.round(this.T(i,'nshape')),cnt=cl(1+Math.round(this.T(i,'span')*3*this.sl),1,SW),mid=(cnt-1)>>1,u=v.u;
+ note(i,p,pos,sl,cm){const sh=p.sh,cnt=cl(1+Math.round(p.span*3*sl),1,SW),mid=(cnt-1)>>1,u=p.u,n=p.st,h=p.h,r=p.r;
   let idx=0,c=0,first=true;
   if(sh===3)idx=Math.floor(u[pos]*cnt);
-  else if(sh===5){/* chord tones: the notes in range that the page marks as root, third or fifth */
-   const cm=this.cm,l=[];for(let k=0;k<cnt;k++){const d=k-mid;if(!cm||cm[i*SW+SD+cl(d,-SD,SD)])l.push(k)}
+  else if(sh===5){/* chord tones: the notes in range that belong to the chord playing now */
+   const l=[];for(let k=0;k<cnt;k++){const d=k-mid;if(!cm||cm[i*SW+SD+cl(d,-SD,SD)])l.push(k)}
    idx=l.length?l[Math.min(l.length-1,Math.floor(u[pos]*l.length))]:Math.floor(u[pos]*cnt)}
-  else for(let p=0;p<=pos;p++){if(!euc(p,n,h,r))continue;const x=u[p];
+  else for(let q=0;q<=pos;q++){if(!euc(q,n,h,r))continue;const x=u[q];
    if(first){first=false;c=0;idx=sh===4?Math.floor(x*cnt):0}
    else if(sh===4){/* wander: mostly single steps, sometimes a skip or a repeat, turning back at the edges */
     let d=x<.36?-1:x<.72?1:x<.81?-2:x<.9?2:0;idx+=d;if(idx<0)idx=-idx;if(idx>cnt-1)idx=2*(cnt-1)-idx;idx=cl(idx,0,cnt-1)}
    else c+=1+(x>.8?1:0)}
   if(sh===0)idx=c%cnt;else if(sh===1)idx=cnt-1-c%cnt;else if(sh===2){const T=2*(cnt-1);idx=T?(c%T<cnt?c%T:T-c%T):0}
   return idx-mid}
- /* plays the pattern of voice i up to the end of this block; returns the notes that start in it as [scale step, velocity, sample].
-    A voice that is off, or a drone, keeps its pattern in time without playing it */
- sched(i,play){const v=this.pv[i],b0=this.beat,b1=b0+N/SR*this.bps,s=Math.round(this.T(i,'seed'));
-  if(s!==v.seed)this.reseed(i,v,s);
+ /* the pitch, as log2 of the frequency, of voice i's note at pattern step pos (step number n, on beat B) in pack H */
+ pitchOf(i,H,p,pos,n,B){if(!H)return this.lf[i];const{c,ci}=this.chordAt(H,B),cm=c.cm,o=i*SW+SD;let d=this.note(i,p,pos,H.sl,cm);
+  /* Transpose: the voice carries its melody along with the chord's root, decided once for each chord */
+  if(c.mv&&hs(p.s,i,ci,H_MOVE)<this.G('move'))d+=c.mv;
+  /* Chord pull: a note outside the chord may move to the nearest chord tone */
+  if(!cm[o+cl(d,-SD,SD)]&&hs(p.s,i,n,H_FAV)<this.G('favor')){const a=hs(p.s,i,n,H_FAV2)<.5?1:-1;
+   for(let j=1;j<4;j++){if(cm[o+cl(d+a*j,-SD,SD)]){d+=a*j;break}if(cm[o+cl(d-a*j,-SD,SD)]){d-=a*j;break}}}
+  return H.lf[i]+H.st[o+cl(d,-SD,SD)]}
+ /* plays the pattern of voice i up to the end of this block; returns the notes that start in it as [pitch, velocity, sample].
+    A voice that is off, or a drone, keeps its pattern in time without playing it.
+    During a morph each step comes from the new scene with a chance that grows as the morph goes on, or else from
+    the old one: its rhythm, its notes and its scale and chord. So settings that can't glide, like a step count or a
+    scale, change over gradually: the old ones thin out as the new ones come in */
+ sched(i,play){const v=this.pv[i],b0=this.beat,b1=b0+N/SR*this.bps,mo=!!this.tf,sT=Math.round(this.T(i,'seed'));
+  if(sT!==v.seed)this.reseed(v.u,i,v.seed=sT);
+  if(mo){const sF=Math.round(this.tf[i*NV+VI.seed]);if(sF!==v.sf)this.reseed(v.uf,i,v.sf=sF)}
   /* the clock jumped, or the pattern has fallen behind: carry on from the grid line after now */
   if(v.nb<b0-2||v.nb>b1+16)this.snap(i,v,b0);
-  for(let guard=0;v.nb<b1&&guard<64;guard++){const B=v.nb,len=this.T(i,'grid'),n=v.n,
-    st=cl(Math.round(this.T(i,'steps')),1,MAXS),h=Math.min(st,Math.round(this.T(i,'hits'))),r=Math.round(this.T(i,'rot'))%st,pos=n%st;
-   const dur=len>0?len:.5*(.3+1.4*hs(s,i,n,H_FREE));
-   /* Change: each time the loop passes a step, it may draw that step a new random value */
-   if(hs(s,i,n,H_MUT)<this.P(i,'change'))v.u[pos]=hs(s,i,n,H_NEW);
-   if(euc(pos,st,h,r)&&hs(s,i,n,H_CH)<this.P(i,'chance')){
-    const d=this.note(i,v,pos,st,h,r),drift=cl(this.P(i,'tdrift'),0,1),onBeat=Math.abs(B-this.org-Math.round(B-this.org))<1e-6;
+  for(let guard=0;v.nb<b1&&guard<64;guard++){const B=v.nb,n=v.n,f=mo&&hs(0x2545f491,i,n,H_MORPH)>=this.mp,p=this.pat(i,v,f),s=p.s,len=p.len,pos=n%p.st;
+   const dur=len>0?len:.5*(.3+1.4*hs(s,i,n,H_FREE)),chg=this.P(i,'change');
+   /* Change: each time the loop passes a step, it may draw that step a new random value (in both loops during a morph) */
+   if(hs(sT,i,n,H_MUT)<chg)v.u[n%cl(Math.round(this.T(i,'steps')),1,MAXS)]=hs(sT,i,n,H_NEW);
+   if(mo&&hs(v.sf,i,n,H_MUT)<chg)v.uf[n%cl(Math.round(this.tf[i*NV+VI.steps]),1,MAXS)]=hs(v.sf,i,n,H_NEW);
+   if(euc(pos,p.st,p.h,p.r)&&hs(s,i,n,H_CH)<this.P(i,'chance')){
+    const lp=this.pitchOf(i,f&&this.Hf?this.Hf:this.H,p,pos,n,B),drift=cl(this.P(i,'tdrift'),0,1),onBeat=Math.abs(B-this.org-Math.round(B-this.org))<1e-6;
     let vel=cl((pos===0?1:onBeat?.82:.66)+(hs(s,i,n,H_VEL)-.5)*.3*drift,.2,1);
     /* Swing pushes every second grid step late; Drift adds a small random delay */
     let t=B;if(len>0&&Math.round((B-this.org)/len)%2===1)t+=cl(this.P(i,'swing'),0,1)*len*.5;
     t+=hs(s,i,n,H_DRIFT)*drift*dur*.3;
     /* Ratchet: the hit becomes a quick burst of two to four */
     const rn=hs(s,i,n,H_RAT)<this.P(i,'ratch')?2+Math.floor(hs(s,i,n,H_RATN)*3):1;
-    for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,d,v:vel*Math.pow(.8,j)})}
+    for(let j=0;j<rn;j++)v.q.push({b:t+j*dur/rn,f:lp,v:vel*Math.pow(.8,j)})}
    v.n=n+1;v.nb=len>0?this.org+(Math.floor((B-this.org)/len+1e-6)+1)*len:B+dur}
-  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play)out.push([e.d,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)])}else keep.push(e)}v.q=keep}
+  const out=[];if(v.q.length){const keep=[];for(const e of v.q){if(e.b<b1){if(play)out.push([e.f,e.v,cl(Math.round((e.b-b0)/this.bps*SR),0,N-1)])}else keep.push(e)}v.q=keep}
   return out.sort((a,b)=>a[2]-b[2])}
  /* the voice's slow modulation, shared by both voice types: moves V.m toward the chosen shape at phase V.lp */
  wave(i,V,rate,bt){const lp=V.lp,h=(1-Math.cos(Math.PI*lp))/2,sh=this.P(i,'shape')*5,a=Math.min(4,sh|0),fr=sh-a;
@@ -210,7 +232,7 @@ class Rain extends AudioWorkletProcessor{
   if(!hits.length&&!ns.some(o=>o.on))return 0;
   const a=this.pa,b=this.pb,res=P('res');a.fill(0);b.fill(0);let s0=0;
   /* each new note starts on its own sample: everything rings up to it, then it takes a free slot or the oldest */
-  for(const [d,v,at] of hits){for(const o of ns)if(o.on)this.render(o,a,b,s0,res,at,1);s0=at;const o=ns.find(x=>!x.on)||ns.reduce((p,q)=>q.age>p.age?q:p);this.pluck(o,i,d,v,m)}
+  for(const [lp,v,at] of hits){for(const o of ns)if(o.on)this.render(o,a,b,s0,res,at,1);s0=at;const o=ns.find(x=>!x.on)||ns.reduce((p,q)=>q.age>p.age?q:p);this.pluck(o,i,lp,v,m)}
   for(const o of ns)if(o.on)this.render(o,a,b,s0,res);
   /* then the voice as a whole: ring from its neighbor, fold, drive, the body, level and pan */
   const nb=P('nb'),Nb=this.out[(i+7)%8],fo=P('fold'),fg=1+fo*6,dv=P('drive'),dg=1+dv*dv*14,dn=1/Math.pow(dg,.65),out=this.out[i],dc=this.dc[i];
@@ -228,14 +250,17 @@ class Rain extends AudioWorkletProcessor{
    out[k]+=th((yl+yr)*.5);L[k]+=yl*gl;R[k]+=yr*gr}
   return 1}
  /* ---- drone voices: LCDrone's voice, holding the voice's note ---- */
+ /* with Drones set to follow, a drone whose note isn't in the chord glides to the nearest chord tone, looking down first */
+ droneOff(i){const H=this.nowH();if(!H||!H.df)return 0;const cm=this.chordAt(H,this.beat).c.cm,o=i*SW+SD;if(cm[o])return 0;
+  for(let j=1;j<4;j++){if(cm[o-j])return H.st[o-j];if(cm[o+j])return H.st[o+j]}return 0}
  drone(i,dr){
   const V=this.dv[i],c=this.c,o=i*NV,P=k=>c[o+VI[k]],n=N,bt=n/SR,T=this.time,s=V.seed;
   const on=this.on[i]&&dr;V.env=on?Math.min(1,V.env+bt/P('atk')):Math.max(0,V.env-bt/P('rel'));
   const rate=P('rate'),aud=cl((rate-15)/15,0,1),depth=P('depth');
   if(aud<=0||(!on&&V.env<=0)){V.lp+=rate*bt;if(V.lp>=1){V.lp-=Math.floor(V.lp);V.r0=V.r1;V.r1=Math.random()*2-1}}
   if(!on&&V.env<=0){V.lf=null;V.gl=V.gr=0;return 0}
-  if(V.lf===null)V.lf=this.lf[i];
-  V.lf+=(this.lf[i]-V.lf)*(1-Math.exp(-bt*4/this.G('glide')));
+  const tl=this.lf[i]+this.droneOff(i);if(V.lf===null)V.lf=tl;
+  V.lf+=(tl-V.lf)*(1-Math.exp(-bt*4/this.G('glide')));
   this.wave(i,V,rate,bt);
   const m=V.m*depth*(1-aud),dr_=P('drift')*this.G('gdrift')*16;
   const wob=(r,q)=>(Math.sin(T*r+s+q)+Math.sin(T*r*1.618+s*2.1+q*3))*.5;
@@ -374,6 +399,7 @@ class Rain extends AudioWorkletProcessor{
   const dm=this.dn-1,beats=thM>.01&&G('xetime')>.02?ET[Math.min(7,G('xetime')*8|0)]:this.tg[8*NV+GI.dtime],tgt=Math.min(this.dn-4,beats*60/bpm*sr);if(!this.dd)this.dd=tgt;const dd0=this.dd;this.dd+=(tgt-dd0)*(1-Math.exp(-bt/.25));const dst=(this.dd-dd0)/n;
   const dfb=Math.max(G('dfb'),G('xecho')*thM),dk=1-Math.exp(-2*Math.PI*Math.min(.4,G('dtone')/sr)),dmx=Math.max(G('dmix'),.8*thM);
   /* sympathetic strings */
+  {const H=this.nowH();this.sym=H?this.chordAt(H,this.beat).c.sym:null}
   const ya=G('symp'),yOn=this.sym&&(ya>.001||this.yE>1e-6),ym=this.yn-1,yn=this.yn,yb=this.yb,yd=this.yd,yf=this.yf,ygn=this.yg,yz=this.yz,yIn=.006;if(yOn)this.strings(ya);const yc=yOn?this.yc:0,yg=Math.sqrt(ya)*1.2;let yE=0;
   /* reverb */
   const fzT=this.tg[8*NV+GI.freeze]>.5?1:0;this.fr+=(fzT-this.fr)*(1-Math.exp(-bt/.12));const fz=this.fr,size=G('size'),dec=G('decay'),rm=this.rn-1,rb=this.rb,x=this.x;
@@ -425,7 +451,7 @@ class Rain extends AudioWorkletProcessor{
   if(this.rec){for(let k=0;k<n;k++){this.rec[this.rp*2]=oL[k];this.rec[this.rp*2+1]=oR[k];this.rp++}
    if(this.rp*2>=REC){const b=this.rec,s=this.sr_&&this.sr_.map((x,i)=>this.su[i]?x:null);this.newRec();this.port.postMessage({chunk:b,stems:s},[b.buffer,...(s||[]).filter(Boolean).map(x=>x.buffer)])}}
   /* the page's meters, morphs and journey all run on this message */
-  if(++this.cnt%12===0)this.port.postMessage({m:Array.from(this.pk),env:this.dv.map(v=>v.env),gate:this.gate});
+  if(++this.cnt%12===0)this.port.postMessage({m:Array.from(this.pk),env:this.dv.map(v=>v.env),gate:this.gate,ch:this.H?this.H.slot[this.chordAt(this.H,this.beat).k]:-1,beat:this.beat,org:this.org,bps:this.bps,t:currentTime+N/SR});
   return true}
 }
 registerProcessor('lcrain',Rain);
