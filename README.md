@@ -8,15 +8,17 @@ LCRain is built on [LCDrone](https://github.com/dv8godd/LCDrone) and shares its 
 
 ## Status
 
-**This is an early build, and the voices are silent.** It's the shell that the sound engine will go into. Everything around the voices already works:
+**This is an early build.** Each voice plays a fixed test pattern, and the generative patterns come next. What works now:
 
+- Eight voices, each blending two pluck sounds: **String**, a plucked string, and **Analog**, a synth pluck through a resonant filter. Each voice can ring up to six notes at once
+- One shared clock that follows MIDI clock when you choose a clock input
 - Sets of eight scenes, morphing between them, and journeys through a set
 - The Launch Control XL mk3 and mk2, a MIDI keyboard and MIDI clock
 - Recording a 24-bit WAV, with each voice as its own file
 - Saving every set to a library folder, such as one in iCloud Drive or Dropbox
 - Installing it as an app that works offline
 
-The knobs and scenes are still LCDrone's for now. They'll be replaced as the pluck voices and the generative patterns arrive.
+On the main page the top knob is now **Sound** (String to Analog) and the middle knob is **Tone** (brightness). On the Voice motion page, **Step length** and **Loop length** set each voice's test pattern, and **Decay** sets how long its notes ring. The other knobs and the scenes are still LCDrone's, and the delay and reverb are silent until their step.
 
 ## What you need
 
