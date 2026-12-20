@@ -94,6 +94,8 @@ dialog footer{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 const ENGINE=/*ENGINE*/;
 const $=s=>document.querySelector(s),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},R=n=>[...Array(n).keys()],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const HUES=['#ff5a4f','#ff9838','#f5d33f','#7ed957','#37d6b0','#4aa8ff','#8f7bff','#f06ad0'],SRC=['pure','warm','lush','dark','broken'],SRCN=['Pure','Warm','Lush','Dark','Broken'],SRCC=['#9fe3ff','#ffab3d','#b57bff','#e0362c','#c8ff3d'],ROWC=['#f1f0ea','#ffab3d','#4aa8ff'];
+const SNDN=['String','Analog']; /* the two pluck sounds so far: the Sound knob blends from one to the other */
+const sndHex=x=>'#'+[[159,255],[227,171],[255,61]].map(([a,b])=>Math.round(a+(b-a)*clamp(x)).toString(16).padStart(2,'0')).join('');
 const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],nn=n=>NOTES[((n%12)+12)%12]+(Math.floor(n/12)-1);
 /* ---- parameters: label, default, map 0..1 to real units, text ---- */
 let fine=false,alt=false; /* alt: Shift or the Novation button is held; fine: the Novation button is */
@@ -101,13 +103,13 @@ const id=x=>x,exp=(a,b)=>x=>a*Math.pow(b/a,x),pct=x=>(x*100).toFixed(fine?1:0)+'
 const per=x=>x>=100?Math.round(x)+' Hz':x>=1?x.toFixed(1)+' Hz':1/x<90?(1/x).toFixed(1)+' s':(1/x/60).toFixed(1)+' min',side=x=>Math.abs(x)<.012?'Center':(x<0?'L ':'R ')+Math.round(Math.abs(x)*100);
 const beats=x=>{const f=[[2/3,'2/3'],[.5,'1/2'],[1/3,'1/3'],[.25,'1/4'],[1/6,'1/6'],[.125,'1/8'],[.75,'3/4'],[1.5,'1 1/2']].find(a=>Math.abs(a[0]-x)<.001);return f?f[1]+(x>1?' beats':' beat'):x===1?'1 beat':x+' beats'},LENS=[16,12,8,6,4,3,2,1.5,1,.75,2/3,.5,1/3,.25,1/6,.125];
 const SHAPES=['Sine','Triangle','Ramp','Random','Stepped','Chaos'],ACTS=['Pulse','Pitch','Character','All'],near=a=>x=>{const p=x*(a.length-1),i=Math.round(p);return Math.abs(p-i)<.12?a[i]:a[Math.floor(p)].slice(0,4)+'/'+a[Math.ceil(p)].slice(0,4)};
-const VP={pitch:['Pitch',.4,id],character:['Character',.25,id],timbre:['Timbre',.45,id,pct],level:['Level',.75,id,pct],
+const VP={pitch:['Pitch',.4,id],character:['Sound',.25,id],timbre:['Tone',.45,id,pct],level:['Level',.75,id,pct],
  pure:['Pure',0,id,pct],warm:['Warm',1,id,pct],lush:['Lush',0,id,pct],dark:['Dark',0,id,pct],fine:['Fine tune',.5,x=>(x-.5)*100,x=>(x>.004?'+':'')+x.toFixed(2).replace(/^-0\.00$/,'0.00')+' ct'],detune:['Detune',.35,x=>x*x*45,x=>x.toFixed(1)+' ct'],sub:['Sub',0,id,pct],noise:['Noise',0,id,pct],
  fold:['Fold',0,id,pct],cut:['Filter',.62,exp(40,16000),hz],res:['Resonance',.15,id,pct],drive:['Drive',.2,id,pct],fm:['FM',0,id,pct],pan:['Pan',.5,x=>(x-.5)*2,side],drift:['Drift',.35,id,pct],send:['Space send',.6,id,pct],
  atk:['Fade in',.62,exp(.05,60),sec],rel:['Fade out',.65,exp(.05,60),sec],mLevel:['Mod: level',.35,id,pct],mCut:['Mod: filter',.45,id,pct],mTimbre:['Mod: timbre',.4,id,pct],mPitch:['Mod: pitch',0,id,pct],mPan:['Mod: pan',.35,id,pct],
  rate:['Rate',.26,exp(1/600,1000),per],depth:['Depth',.5,id,pct],shape:['Shape',0,id,near(SHAPES)],
  broken:['Broken',0,id,pct],nb:['Neighbor',0,id,pct],nbm:['Nbr: FM/ring',.3,id,x=>x<.02?'FM':x>.98?'Ring':pct(x)],gsend:['Glitch send',1,id,pct],
- pat:['Pattern',0,id,x=>x<=.004?'Off':pct(x)],steplen:['Step length',8/15,x=>LENS[Math.round(x*15)],beats],loop:['Loop length',.43,x=>2+Math.round(x*14),x=>x+' steps'],action:['Action',0,id],sdec:['Step decay',.5,exp(.03,12),sec],ssoft:['Step attack',.15,exp(.003,2),sec],ratch:['Ratchet',0,id,pct],vary:['Variation',.1,id,pct],
+ pat:['Pattern',0,id,x=>x<=.004?'Off':pct(x)],steplen:['Step length',8/15,x=>LENS[Math.round(x*15)],beats],loop:['Loop length',.43,x=>2+Math.round(x*14),x=>x+' steps'],action:['Action',0,id],sdec:['Decay',.5,exp(.03,12),sec],ssoft:['Step attack',.15,exp(.003,2),sec],ratch:['Ratchet',0,id,pct],vary:['Variation',.1,id,pct],
  sLvl:['Step: level',1,id,pct],sCut:['Step: filter',0,id,pct],sTim:['Step: timbre',0,id,pct],sPit:['Step: pitch',0,id,pct],sChr:['Step: char.',0,id,pct],sPan:['Step: pan',0,id,pct],sGl:['Step: glitch',0,id,pct],sSp:['Step: space',0,id,pct]};
 /* Action is a shortcut that sets the eight step amounts, as Character does for the five sources */
 const SA=['sLvl','sCut','sTim','sPit','sChr','sPan','sGl','sSp'],ACT=[[1,0,0,0,0,0,0,0],[.75,.2,0,.7,0,.15,0,.1],[.45,.4,.5,0,1,.2,0,.1],[.9,.6,.6,.9,.8,.6,.4,.3]],actMix=x=>{const p=x*3,i=Math.min(2,Math.floor(p)),f=p-i;return R(8).map(j=>ACT[i][j]*(1-f)+ACT[i+1][j]*f)};
@@ -197,12 +199,12 @@ const isCustom=v=>charMix(v.character).some((w,j)=>Math.abs(w-v[SRC[j]])>.02);
 const mixHex=v=>{let t=0,c=[0,0,0];SRC.forEach((s,j)=>{const w=v[s];t+=w;[1,3,5].forEach((p,q)=>c[q]+=w*parseInt(SRCC[j].substr(p,2),16))});return'#'+c.map(x=>Math.round(t>.01?x/t:60).toString(16).padStart(2,'0')).join('')};
 function bind(page,i){const row=i>>3,col=i%8,P=PAGES[page].r[row];
  if(P.g){const k=P.g[col];return{o:S().g,k,d:GP[k],label:GP[k][0],long:GP[k][0],c:ROWC[row],glob:1}}
- const vi=P.per?col:sel,k=P.per||P.v[col],v=S().v[vi];let c=HUES[vi];if(k==='character')c=mixHex(v);if(SRC.includes(k))c=SRCC[SRC.indexOf(k)];
+ const vi=P.per?col:sel,k=P.per||P.v[col],v=S().v[vi];let c=HUES[vi];if(k==='character')c=sndHex(v.character);if(SRC.includes(k))c=SRCC[SRC.indexOf(k)];
  return{o:v,k,d:VP[k],vi,label:VP[k][0],long:`Voice ${vi+1} ${VP[k][0]}`,c}}
 const isActCustom=v=>actMix(v.action).some((w,j)=>Math.abs(w-v[SA[j]])>.02);
 const fbind=i=>({o:S().v[i],k:'level',d:VP.level,vi:i,label:'Level',long:`Voice ${i+1} Level`,c:HUES[i]});
 function txt(b){const x=b.o[b.k];if(b.k==='pitch'){const n=S().g.rootNote+b.o.semi;return nn(n)+' '+(b.o.semi>0?'+':'')+b.o.semi}
- if(b.k==='root')return nn(S().g.rootNote);if(b.k==='character')return isCustom(b.o)?'Custom mix':near(SRCN)(x);if(b.k==='action')return isActCustom(b.o)?'Custom':near(ACTS)(x);if(b.k==='tempo'&&clk)return`Clock ${clk.bpm.toFixed(0)}`;return b.d[3](b.d[2](x))}
+ if(b.k==='root')return nn(S().g.rootNote);if(b.k==='character')return x<.04?SNDN[0]:x>.96?SNDN[1]:Math.round(x*100)+'% '+SNDN[1];if(b.k==='action')return isActCustom(b.o)?'Custom':near(ACTS)(x);if(b.k==='tempo'&&clk)return`Clock ${clk.bpm.toFixed(0)}`;return b.d[3](b.d[2](x))}
 function set(b,x){x=clamp(x);const was=b.o[b.k];b.o[b.k]=x;if(rm)motionPoint(b,was);byHand((b.glob?'g':b.vi)+'.'+b.k);
  if(b.k==='pitch'){const a=allowed();b.o.semi=a[Math.round(x*(a.length-1))];byHand(b.vi+'.lf')}
  if(b.k==='character')charMix(x).forEach((w,j)=>{b.o[SRC[j]]=w;byHand(b.vi+'.'+SRC[j])});
