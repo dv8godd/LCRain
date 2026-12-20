@@ -94,8 +94,9 @@ dialog footer{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 const ENGINE=/*ENGINE*/;
 const $=s=>document.querySelector(s),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},R=n=>[...Array(n).keys()],clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const HUES=['#ff5a4f','#ff9838','#f5d33f','#7ed957','#37d6b0','#4aa8ff','#8f7bff','#f06ad0'],SRC=['pure','warm','lush','dark','broken'],SRCN=['Pure','Warm','Lush','Dark','Broken'],SRCC=['#9fe3ff','#ffab3d','#b57bff','#e0362c','#c8ff3d'],ROWC=['#f1f0ea','#ffab3d','#4aa8ff'];
-const SNDN=['String','Analog']; /* the two pluck sounds so far: the Sound knob blends from one to the other */
-const sndHex=x=>'#'+[[159,255],[227,171],[255,61]].map(([a,b])=>Math.round(a+(b-a)*clamp(x)).toString(16).padStart(2,'0')).join('');
+/* a pluck voice blends five pluck sounds and a drone voice LCDrone's five sources, both from the same five settings */
+const PLN=['String','Tine','Glass','Analog','Broken'],PLC=['#9fe3ff','#f5d33f','#b57bff','#ffab3d','#c8ff3d'],PLK=['p_string','p_tine','p_glass','p_analog','p_broken'];
+const isDr=v=>v.vtype>.5,srcN=v=>isDr(v)?SRCN:PLN,srcC=v=>isDr(v)?SRCC:PLC;
 const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],nn=n=>NOTES[((n%12)+12)%12]+(Math.floor(n/12)-1);
 /* ---- parameters: label, default, map 0..1 to real units, text ---- */
 let fine=false,alt=false; /* alt: Shift or the Novation button is held; fine: the Novation button is */
@@ -111,7 +112,7 @@ const VP={pitch:['Pitch',.4,id],character:['Sound',.25,id],timbre:['Tone',.45,id
  atk:['Fade in',.62,exp(.05,60),sec],rel:['Fade out',.65,exp(.05,60),sec],mLevel:['Mod: level',.35,id,pct],mCut:['Mod: filter',.45,id,pct],mTimbre:['Mod: timbre',.4,id,pct],mPitch:['Mod: pitch',0,id,pct],mPan:['Mod: pan',.35,id,pct],
  rate:['Rate',.26,exp(1/600,1000),per],depth:['Depth',.5,id,pct],shape:['Shape',0,id,near(SHAPES)],
  broken:['Broken',0,id,pct],nb:['Neighbor',0,id,pct],nbm:['Nbr: FM/ring',.3,id,x=>x<.02?'FM':x>.98?'Ring':pct(x)],gsend:['Glitch send',1,id,pct],
- sdec:['Decay',.5,exp(.03,12),sec],
+ sdec:['Decay',.5,exp(.03,12),sec],pick:['Pick',.5,id,pct],body:['Body',0,id,x=>x<.01?'None':x<.3?'Small box':x<.7?'Medium':'Large wood'],spread:['Spread',.25,id,pct],vtype:['Type',0,x=>x>.5?1:0,y=>y?'Drone':'Pluck'],
  /* the pattern: when the voice plays */
  grid:['Rate',4/9,x=>GRIDS[Math.round(x*9)][1],y=>GRIDS.find(g=>g[1]===y)[0]],steps:['Steps',7/31,x=>1+Math.round(x*31),y=>y+' steps'],hits:['Hits',5/32,x=>Math.round(x*32),y=>y+' hits'],rot:['Rotate',0,x=>Math.round(x*31),y=>y?'+'+y:'None'],
  chance:['Chance',.85,id,pct],ratch:['Ratchet',0,id,pct],swing:['Swing',0,id,x=>x<.01?'Straight':Math.round(50+x*25)+'%'],tdrift:['Drift',.1,id,pct],
@@ -119,24 +120,26 @@ const VP={pitch:['Pitch',.4,id],character:['Sound',.25,id],timbre:['Tone',.45,id
  span:['Range',.3,id],nshape:['Shape',.8,x=>Math.round(x*5),y=>NSHAPES[y]],change:['Change',.15,id,x=>x<.005?'Locked':x>.995?'Always new':pct(x)],seed:['Seed',0,x=>1+Math.round(x*127),y=>'Seed '+y]};
 const SCALES={Chromatic:[0,1,2,3,4,5,6,7,8,9,10,11],Major:[0,2,4,5,7,9,11],Minor:[0,2,3,5,7,8,10],Dorian:[0,2,3,5,7,9,10],Phrygian:[0,1,3,5,7,8,10],Pentatonic:[0,2,4,7,9],Suspended:[0,2,5,7],'Octaves + 5ths':[0,7]},SCN=Object.keys(SCALES);
 const GP={root:['Root',.4,id],scale:['Scale',0,id,x=>SCN[Math.round(x*(SCN.length-1))]],tuning:['Tuning',1,id,x=>x<.02?'Equal':x>.98?'Just':'Just '+pct(x)],glide:['Glide',.6,exp(.01,30),sec],gdrift:['Drift, all',.5,x=>x*2,x=>pct(x)],width:['Width',.5,x=>x*2,pct],lowcut:['Low cut',.15,exp(10,500),hz],master:['Master',.75,id,pct],
- mcut:['Filter',1,exp(60,20000),hz],mres:['Resonance',0,id,pct],sat:['Saturation',.15,id,pct],dtime:['Delay time',.65,exp(.03,2.1),sec],dfb:['Delay repeat',.45,x=>x*1.02,pct],dtone:['Delay tone',.6,exp(200,14000),hz],dwob:['Delay wobble',.3,id,pct],dmix:['Delay mix',.2,id,pct],
+ mcut:['Filter',1,exp(60,20000),hz],mres:['Resonance',0,id,pct],sat:['Saturation',.15,id,pct],dtime:['Delay time',7/13,x=>DTS[Math.round(x*13)][1],y=>DTS.find(d=>d[1]===y)[0]],dfb:['Delay repeat',.45,x=>x*1.02,pct],dtone:['Delay tone',.6,exp(200,14000),hz],symp:['Strings',0,id,pct],dmix:['Delay mix',.2,id,pct],
  size:['Room size',.6,x=>.4+x*2.8,x=>x.toFixed(1)+'x'],decay:['Decay',.6,exp(.4,60),sec],damp:['Reverb tone',.62,exp(400,16000),hz],shimmer:['Shimmer',0,id,pct],rmod:['Reverb motion',.4,id,pct],predelay:['Pre-delay',.1,x=>x*.25,sec],freeze:['Freeze',0,id,x=>x>.5?'On':'Off'],rmix:['Reverb mix',.45,id,pct],
  gchance:['Chance',0,id,pct],gslice:['Slice',.6,exp(1/32,4),x=>x<1?x.toFixed(2)+' beat':x.toFixed(1)+' beats'],gstut:['Stutter',.6,id,pct],grev:['Reverse',.2,id,pct],gpit:['Pitch jump',.15,id,pct],gdrop:['Dropout',.15,id,pct],gcrush:['Crush',0,id,pct],gsmear:['Smear',0,id,pct],
  tempo:['Tempo',.55,exp(20,240),x=>x.toFixed(fine?1:0)+' BPM'],loose:['Looseness',.15,id,x=>x<.02?'On the grid':x>.98?'Free':pct(x)],rnd:['Randomness',.2,id,pct],gtape:['Tape stop',0,id,pct],ghold:['Loop hold',0,id,x=>x>.5?'On':'Off'],gfb:['Feedback',0,x=>x*.95,pct],wear:['Wear',0,id,pct],gmix:['Glitch mix',1,id,pct],
  xdec:['Repeat fade',0,id,pct],xpitch:['Repeat pitch',.5,id,x=>{const s=Math.abs(x-.5)<.04?0:Math.round((x-.5)*24);return s?(s>0?'+':'')+s+' st':'None'}],xoct:['Octave',.7,id,x=>OCTN[Math.min(4,x*5|0)]],xscr:['Scramble',.5,id,pct],xsrch:['Scr. reach',.3,id,pct],xgate:['Gate depth',1,id,pct],xgw:['Gate width',.5,x=>.1+x*.8,pct],xgsm:['Gate smooth',.2,id,x=>((.0008+x*.03)*1000).toFixed(1)+' ms'],
  xtape:['Stop time',.5,exp(.05,4),sec],xspin:['Spin-up',.4,exp(.05,3),sec],xdive:['Dive time',.6,exp(.1,8),sec],xdlow:['Dive to',.2,exp(60,2000),hz],xdres:['Dive res.',.55,id,pct],xecho:['Echo repeat',.85,x=>x*.98,pct],xetime:['Echo time',0,id,x=>x<.02?'Delay time':ETN[Math.min(7,x*8|0)]],xwash:['Wash',.7,id,pct],
  xbits:['Crush bits',.3,id,x=>Math.round(1+x*11)+' bits'],xcrate:['Crush rate',.4,id,x=>'÷'+Math.round(1+x*x*60)],xshred:['Shred',.6,id,pct],xstone:['Shred tone',.7,exp(300,16000),hz],xring:['Ring pitch',.5,exp(20,3000),hz],xrmix:['Ring mix',1,id,pct],xrrnd:['Ring jump',0,id,pct],xlvl:['Pad level',.7,id,pct]};
-const OCTN=['−2 oct','−1 oct','+5th','+1 oct','+2 oct'],ETN=['1/16','1/8','3/16','1/4','3/8','1/2','3/4','1 beat'];
+const OCTN=['−2 oct','−1 oct','+5th','+1 oct','+2 oct'],DTS=[['1/32',.125],['1/16T',1/6],['1/16',.25],['1/8T',1/3],['1/16.',.375],['1/8',.5],['1/4T',2/3],['1/8.',.75],['1/4',1],['1/2T',4/3],['1/4.',1.5],['1/2',2],['1/2.',3],['1 bar',4]],ETN=['1/16','1/8','3/16','1/4','3/8','1/2','3/4','1 beat'];
 const VK=Object.keys(VP),GK=Object.keys(GP);
 /* each page has three rows; a row is one control per voice, eight for the selected voice, or eight shared */
 const rowPer=k=>({n:VP[k][0],per:k}),rowV=(n,s)=>({n,v:s.split(' ')}),rowG=(n,s)=>({n,g:s.split(' ')});
-const PAGES=[{n:'Voices',r:[rowPer('character'),rowPer('chance'),rowPer('change')]},
- {n:'Voice sound',sel:1,r:[rowV('Pluck','character timbre sdec res detune fine pan send'),rowV('Sources','pure warm lush dark broken sub noise fold'),rowV('Shape and fades','cut drive fm nb nbm drift atk rel')]},
+/* a row can name what it does on a drone voice instead (d, pd and dn) */
+const dro=(r,n,s)=>Object.assign(r,s.includes(' ')?{dn:n,d:s.split(' ')}:{pd:s});
+const PAGES=[{n:'Voices',r:[rowPer('character'),dro(rowPer('chance'),0,'timbre'),dro(rowPer('change'),0,'cut')]},
+ {n:'Voice sound',sel:1,r:[dro(rowV('Pluck','character timbre sdec pick body spread res detune'),'Sources','character pure warm lush dark broken sub noise'),dro(rowV('Sounds','pure warm lush dark broken drive fold drift'),'Shape','timbre fold cut res drive fm nb nbm'),dro(rowV('Type and place','vtype fine pan send gsend nb sub noise'),'Type and place','vtype fine detune drift pan atk rel send')]},
  {n:'Voice pattern',sel:1,r:[rowV('Rhythm','grid steps hits rot chance ratch swing tdrift'),rowV('Notes','pitch span nshape change seed timbre sdec level'),rowV('Modulation','rate depth shape mLevel mCut mTimbre mPitch mPan')]},
  {n:'Rhythm',r:[rowPer('steps'),rowPer('hits'),rowPer('grid')]},
  {n:'Notes',r:[rowPer('pitch'),rowPer('span'),rowPer('nshape')]},
  {n:'Glitch',r:[rowPer('gsend'),rowG('Damage','gchance gslice gstut grev gpit gdrop gcrush gsmear'),rowG('Time and chaos','tempo loose rnd gtape ghold gfb wear gmix')]},
- {n:'Space',r:[rowG('Tuning and output','root scale tuning glide gdrift width lowcut master'),rowG('Filter and delay','mcut mres sat dtime dfb dtone dwob dmix'),rowG('Reverb','size decay damp shimmer rmod predelay freeze rmix')]},
+ {n:'Space',r:[rowG('Tuning and output','root scale tuning glide gdrift width lowcut master'),rowG('Filter, strings and delay','mcut mres sat symp dtime dfb dtone dmix'),rowG('Reverb','size decay damp shimmer rmod predelay freeze rmix')]},
  {n:'Perform',perf:1,r:[rowG('Slice pads','xdec xpitch xoct xscr xsrch xgate xgw xgsm'),rowG('Sweep pads','xtape xspin xdive xdlow xdres xecho xetime xwash'),rowG('Harsh pads','xbits xcrate xshred xstone xring xrmix xrrnd xlvl')]}],LAST=PAGES.length-1,PERF=LAST,SPACE=LAST-1,MK2=[[0],[1,2],[3,4,5],[6,7]];
 /* ---- scenes ---- */
 const charMix=x=>{const p=x*4,i=Math.min(3,Math.floor(p)),f=p-i;return R(5).map(j=>j===i?Math.cos(f*Math.PI/2):j===i+1?Math.sin(f*Math.PI/2):0)};
@@ -203,14 +206,17 @@ const syncScenes=()=>{const a=si,b=cur;sets.forEach((s,i)=>{const k=s.cur;s.scen
 /* ---- what a knob does ---- */
 let sel=0;
 const isCustom=v=>charMix(v.character).some((w,j)=>Math.abs(w-v[SRC[j]])>.02);
-const mixHex=v=>{let t=0,c=[0,0,0];SRC.forEach((s,j)=>{const w=v[s];t+=w;[1,3,5].forEach((p,q)=>c[q]+=w*parseInt(SRCC[j].substr(p,2),16))});return'#'+c.map(x=>Math.round(t>.01?x/t:60).toString(16).padStart(2,'0')).join('')};
+const mixHex=v=>{let t=0,c=[0,0,0];SRC.forEach((s,j)=>{const w=v[s];t+=w;[1,3,5].forEach((p,q)=>c[q]+=w*parseInt(srcC(v)[j].substr(p,2),16))});return'#'+c.map(x=>Math.round(t>.01?x/t:60).toString(16).padStart(2,'0')).join('')};
+const rowKeys=(r,v)=>r.per?[isDr(v)&&r.pd||r.per]:isDr(v)&&r.d||r.v,rowName=(r,v=S().v[sel])=>r.per?VP[rowKeys(r,v)[0]][0]:isDr(v)&&r.dn||r.n;
 function bind(page,i){const row=i>>3,col=i%8,P=PAGES[page].r[row];
  if(P.g){const k=P.g[col];return{o:S().g,k,d:GP[k],label:GP[k][0],long:GP[k][0],c:ROWC[row],glob:1}}
- const vi=P.per?col:sel,k=P.per||P.v[col],v=S().v[vi];let c=HUES[vi];if(k==='character')c=sndHex(v.character);if(SRC.includes(k))c=SRCC[SRC.indexOf(k)];
- return{o:v,k,d:VP[k],vi,label:VP[k][0],long:`Voice ${vi+1} ${VP[k][0]}`,c}}
+ const vi=P.per?col:sel,v=S().v[vi],k=P.per?rowKeys(P,v)[0]:rowKeys(P,v)[col];let c=HUES[vi],label=VP[k][0],dk=k;if(k==='character')c=mixHex(v);
+ const j=SRC.indexOf(k);if(j>=0){c=srcC(v)[j];label=srcN(v)[j];if(!isDr(v))dk=PLK[j]}
+ if(!isDr(v)&&(k==='sub'||k==='noise'||k==='nb'))dk='p_'+k;
+ return{o:v,k,d:VP[k],vi,label,long:`Voice ${vi+1} ${label}`,c,dk}}
 const fbind=i=>({o:S().v[i],k:'level',d:VP.level,vi:i,label:'Level',long:`Voice ${i+1} Level`,c:HUES[i]});
 function txt(b){const x=b.o[b.k];if(b.k==='pitch'){const n=S().g.rootNote+b.o.semi;return nn(n)+' '+(b.o.semi>0?'+':'')+b.o.semi}
- if(b.k==='root')return nn(S().g.rootNote);if(b.k==='character')return x<.04?SNDN[0]:x>.96?SNDN[1]:Math.round(x*100)+'% '+SNDN[1];const nst=VP.steps[2](b.o.steps??0);if(b.k==='hits')return Math.min(nst,VP.hits[2](x))+' of '+nst;if(b.k==='rot'){const r=VP.rot[2](x)%nst;return r?'+'+r:'None'}
+ if(b.k==='root')return nn(S().g.rootNote);if(b.k==='character')return isCustom(b.o)?'Custom mix':near(srcN(b.o))(x);const nst=VP.steps[2](b.o.steps??0);if(b.k==='hits')return Math.min(nst,VP.hits[2](x))+' of '+nst;if(b.k==='rot'){const r=VP.rot[2](x)%nst;return r?'+'+r:'None'}
  if(b.k==='span'){const c=1+Math.round(x*3*SCALES[scaleName()].length);return c===1?'1 note':c+' notes'}if(b.k==='tempo'&&clk)return`Clock ${clk.bpm.toFixed(0)}`;return b.d[3](b.d[2](x))}
 function set(b,x){x=clamp(x);const was=b.o[b.k];b.o[b.k]=x;if(rm)motionPoint(b,was);byHand((b.glob?'g':b.vi)+'.'+b.k);
  if(b.k==='pitch'){const a=allowed();b.o.semi=a[Math.round(x*(a.length-1))];byHand(b.vi+'.lf')}
@@ -286,6 +292,9 @@ const post=m=>node&&node.port.postMessage(m);
 const chordPcs=s=>[0,s.includes(4)?4:s.includes(3)?3:s.includes(5)?5:-1,s.includes(7)?7:s.includes(6)?6:s.includes(8)?8:-1];
 let stKey='',stVal=null;function stepTable(){const g=S().g,k=[g.scale,g.tuning,...S().v.map(v=>v.semi)].join();if(k===stKey)return stVal;stKey=k;const s=SCALES[scaleName()],a=R(241).map(i=>i-120).filter(n=>s.includes(((n%12)+12)%12)),o=new Float32Array(8*49),cm=new Uint8Array(8*49),ch=chordPcs(s);
  S().v.forEach((v,i)=>{const b=logf(v),c=nearest(a,v.semi);for(let d=-24;d<=24;d++){const n=a[clamp(c+d,0,a.length-1)];o[i*49+24+d]=d?logf({semi:n})-b:0;cm[i*49+24+d]=ch.includes(((n%12)+12)%12)?1:0}});return stVal={st:o,cm,sl:s.length}}
+/* the sympathetic strings: the first twelve notes of the scale from an octave above the root, kept below 2 kHz */
+let syKey='',syVal=null;function symTable(){const g=S().g,k=[g.scale,g.tuning,g.rootNote].join();if(k===syKey)return syVal;syKey=k;const s=SCALES[scaleName()],o=[];
+ for(let n=12;n<12+60&&o.length<12;n++)if(s.includes(n%12)){const f=logf({semi:n});if(f<11)o.push(f)}return syVal=Float32Array.from(o)}
 let man=0;const manual=(bit,on)=>{const m=on?man|bit:man&~bit;if(m!==man){man=m;post({man});touchUI()}};
 /* stutter: each rate button plays at its own rate and becomes the rate for Stutter, N and the controllers. Pressing another rate while holding switches the repeat. */
 const RATES=[1,.5,.25,.125],RN=['1/4','1/8','1/16','1/32'],RK=['Digit9','Digit0','Minus','Equal'],RKN=['9','0','-','='],stH=new Map();
@@ -303,7 +312,7 @@ const fxName=()=>[man&1?'Stutter '+RN[sr]:'',...PADS.filter(p=>p[1]==='fx'&&fx&p
 const stutOff=()=>{for(const k of [...stH.keys()])if(!(k[0]==='p'&&padL.has(+k.slice(1))))stH.delete(k);manual(1,stH.size>0);for(const k of [...frzH])if(!(k==='p'&&padL.has(8)))frzH.delete(k);manual(2,frzH.size>0);
  for(const [k,i] of [...padH])if(i>=0&&PADS[i][1]==='fx')fx&=~PADS[i][2];padH.clear();post({fx});touchUI()};
 function push(){if(!node)return;const p=new Float32Array(8*VK.length+GK.length);const z=eff();z.v.forEach((v,i)=>VK.forEach((k,j)=>p[i*VK.length+j]=VP[k][2](v[k])));GK.forEach((k,j)=>p[8*VK.length+j]=GP[k][2](z.g[k]));
- post({p,lf:Float32Array.from(z.v,v=>v.lf),on:Uint8Array.from(z.v,v=>v.on),...stepTable()})}
+ post({p,lf:Float32Array.from(z.v,v=>v.lf),on:Uint8Array.from(z.v,v=>v.on),...stepTable(),sym:symTable()})}
 let hwT=null;
 const touchUI=()=>{dirty=true;if(!hwT)hwT=setTimeout(()=>{hwT=null;syncAll()},8)};
 function touch(){dirty=true;push();save();if(!hwT)hwT=setTimeout(()=>{hwT=null;syncAll()},12)}
@@ -352,7 +361,7 @@ const held=new Map();
 function play(n){const h=[...new Set(held.values())];if(h.length){h.forEach(i=>{const v=S().v[i];v.semi=n-S().g.rootNote;byHand(i+'.lf');syncPitch(v)});$('#note').textContent=`Voice ${h.map(i=>i+1).join(', ')} retuned to ${nn(n)}`}
  else{moveRoot(n);syncRoot();$('#note').textContent='Root is now '+nn(n)}touch()}
 /* ---- mutate and undo: both travel over the morph time, like a scene change ---- */
-const undo=[],SAFE=new Set('pitch character action level atk rel gsend root scale tuning glide lowcut master tempo freeze ghold gtape size gmix width'.split(' ').concat(GK.filter(k=>k[0]==='x')));
+const undo=[],SAFE=new Set('pitch character vtype action level atk rel gsend root scale tuning glide lowcut master tempo freeze ghold gtape size gmix width'.split(' ').concat(GK.filter(k=>k[0]==='x')));
 function change(fn){const from=node?eff():null;fn();syncRoot();morph=from&&gate&&TIMES[mt]?{from,t0:ac.currentTime,dur:TIMES[mt],skip:new Set()}:null;touch()}
 /* s is the size of the change (1, 2 or 4); only limits it to those voices and leaves the shared effects alone */
 function mutate(s=1,only=null){undo.push({s:S(),c:structuredClone(S())});if(undo.length>40)undo.shift();
@@ -512,8 +521,8 @@ const padKey=i=>{pad(i,true,'k'+i,true);pad(i,false,'k'+i)};
 let meter=false;
 function frame(){if(meter){meter=false;for(let i=0;i<8;i++){const m=clamp(Math.sqrt(M.m[i]*(M.gate??1))*1.15).toFixed(3);E.heads[i].style.setProperty('--m',m);E.faders[i].style.setProperty('--m',m)}if(Object.keys(S().mo).length)E.knobs.forEach((k,i)=>{const b=bind(view,i),q=bKey(b);if(S().mo[q])k.style.setProperty('--v',moVal(q,b.o[b.k]))});if(recOn&&take)$('#rec').textContent='Stop '+hms(take.total/take.sr/6);if(J){const now=ac.currentTime,h=Math.max(1,sets[si].j.hold[cur]??0),mo=now<J.h0,b=$('#jour');b.textContent='Journey '+(mo?'−'+hms(Math.ceil(J.h0-now)):hms(Math.ceil(Math.max(0,jNext()-now))));b.style.setProperty('--p',mo?(morphPct()??0)/100:clamp((now-J.h0)/h));b.title=mo?'Morphing into this scene':'Holding this scene'}}
  if(dirty){dirty=false;const P=PAGES[view];E.tabs.forEach((b,i)=>{b.setAttribute('aria-selected',i===view);const t=Object.values(U).filter(u=>u.out&&u.page===i).map(u=>u.n).join(' + ');b.t.textContent=t;b.t.hidden=!t});
-  E.labs.forEach((l,i)=>l.textContent=P.r[i].n);E.knobs.forEach((k,i)=>{const b=bind(view,i),t=txt(b);k.style.setProperty('--c',b.c);k.style.setProperty('--v',moVal(bKey(b),b.o[b.k]));k.classList.toggle('mo',!!S().mo[bKey(b)]);k.v.textContent=t;{const p=!!P.r[i>>3].per;k.n.textContent=p?'':b.label;k.n.hidden=p}k.setAttribute('aria-label',b.long);k.setAttribute('aria-valuenow',Math.round(b.o[b.k]*100));k.setAttribute('aria-valuetext',t);k.title=b.long+(S().mo[bKey(b)]?`, looping every ${secs(S().mo[bKey(b)].len)}`:'')+'. Drag up or down, Shift for fine steps, double-click to reset.'});
-  S().v.forEach((v,i)=>{const h=E.heads[i];h.b.textContent=nn(S().g.rootNote+v.semi);h.s.textContent=(2**(logf(v)+VP.fine[2](v.fine)/1200)).toFixed(2)+' Hz';h.classList.toggle('off',!v.on);h.x.forEach((q,j)=>q.style.flex=String(v[SRC[j]]));const f=E.faders[i];f.style.setProperty('--v',v.level);f.classList.toggle('mo',!!S().mo[i+'.level']);f.setAttribute('aria-label',`Voice ${i+1} level`);f.setAttribute('aria-valuenow',Math.round(v.level*100));
+  E.labs.forEach((l,i)=>l.textContent=P.r[i].per?P.r[i].n:rowName(P.r[i]));E.knobs.forEach((k,i)=>{const b=bind(view,i),t=txt(b);k.style.setProperty('--c',b.c);k.style.setProperty('--v',moVal(bKey(b),b.o[b.k]));k.classList.toggle('mo',!!S().mo[bKey(b)]);k.v.textContent=t;{const p=!!P.r[i>>3].per&&b.k===P.r[i>>3].per;k.n.textContent=p?'':b.label;k.n.hidden=p}k.setAttribute('aria-label',b.long);k.setAttribute('aria-valuenow',Math.round(b.o[b.k]*100));k.setAttribute('aria-valuetext',t);k.title=b.long+(S().mo[bKey(b)]?`, looping every ${secs(S().mo[bKey(b)].len)}`:'')+'. Drag up or down, Shift for fine steps, double-click to reset.'});
+  S().v.forEach((v,i)=>{const h=E.heads[i];h.b.textContent=nn(S().g.rootNote+v.semi);h.s.textContent=(2**(logf(v)+VP.fine[2](v.fine)/1200)).toFixed(2)+' Hz';h.classList.toggle('off',!v.on);if(isDr(v))h.s.textContent='Drone '+h.s.textContent;h.x.forEach((q,j)=>{q.style.flex=String(v[SRC[j]]);q.style.background=srcC(v)[j]});const f=E.faders[i];f.style.setProperty('--v',v.level);f.classList.toggle('mo',!!S().mo[i+'.level']);f.setAttribute('aria-label',`Voice ${i+1} level`);f.setAttribute('aria-valuenow',Math.round(v.level*100));
    const w=U.mk3.wait[5+i]??U.mk2.wait[77+i];f.u.hidden=w==null;if(w!=null)f.u.style.bottom=w/127*110+6+'px';const pf=view===PERF;for(const [b,j] of [[E.on[i],i],[E.sel[i],8+i]]){b.classList.toggle('pad',pf);b.classList.toggle('lt',pf&&padL.has(j));b.style.setProperty('--c',pf?PADC(j):HUES[i]);if(pf){b.classList.remove('s');b.classList.toggle('on',padOn(j));b.textContent=PADS[j][0];b.setAttribute('aria-pressed',padOn(j));b.setAttribute('aria-label',PADS[j][0]+(padL.has(j)?', latched':''));b.title='Hold to play. Shift-click to latch, click again to let go.'}else b.title=''}
    if(!pf){E.on[i].classList.toggle('on',v.on);E.on[i].textContent=v.on?'On':'Off';E.on[i].setAttribute('aria-pressed',v.on);E.on[i].setAttribute('aria-label','Voice '+(i+1)+' on');E.sel[i].classList.toggle('s',i===sel);E.sel[i].textContent=String(i+1);E.sel[i].setAttribute('aria-pressed',i===sel);E.sel[i].setAttribute('aria-label','Select voice '+(i+1))}});E.lon.textContent=view===PERF?'Pads':'Voice on';E.lsel.textContent=view===PERF?'Pads':'Select';
   $('#num').textContent=cur+1+'.';if(document.activeElement!==$('#name'))$('#name').value=S().name;$('#morph').value=mt;$('.morph').style.setProperty('--p',(morphPct()??0)/100);$('.morph').title=morph?`Morphing, ${morphPct()}% done`:'Time taken to move from one scene to the next';$('#setn').textContent=sets[si].name;drawDlg();drawDev();$('#reset').disabled=$('#keep').disabled=!changed();$('#play').textContent=!node?'Start':gate?'Fade out':'Fade in';$('#rec').classList.toggle('rec',recOn);$('#stems').setAttribute('aria-pressed',stems);$('#stems').disabled=recOn;$('#jour').setAttribute('aria-pressed',!!J);{const n=Object.keys(S().mo).length;$('#mclr').hidden=!n;$('#mclr').textContent=`Clear motion (${n})`}if(!J){$('#jour').textContent='Journey';$('#jour').style.setProperty('--p',0);$('#jour').title='Play through the scenes of this set (,)'}$('#stut').setAttribute('aria-pressed',!!(man&1)&&stH.has('b')||stH.has('kN')||stH.has('hw'));document.querySelectorAll('#stuts .rt').forEach(b=>{const r=+b.dataset.r;b.classList.toggle('pick',r===sr);b.setAttribute('aria-pressed',!!(man&1)&&r===sr&&[...stH.values()].includes(r))});$('#frz').setAttribute('aria-pressed',!!(man&2));$('#mut').setAttribute('aria-pressed',!!mu);$('#mut').textContent=mu?'Mutate: '+muName():'Mutate';if(!recOn)$('#rec').textContent='Record'}

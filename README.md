@@ -8,9 +8,11 @@ LCRain is built on [LCDrone](https://github.com/dv8godd/LCDrone) and shares its 
 
 ## Status
 
-**This is an early build.** Each voice now writes its own melodies. What works now:
+**This is an early build.** All the sounds and effects are in. What works now:
 
-- Eight voices, each blending two pluck sounds: **String**, a plucked string, and **Analog**, a synth pluck through a resonant filter. Each voice can ring up to six notes at once
+- Eight voices, each blending five pluck sounds: **String**, a plucked string, **Tine**, struck resonances like a kalimba or music box, **Glass**, bell-like FM, **Analog**, a synth pluck through a resonant filter, and **Broken**, a crushed string that drops out and smears into noise. Each voice can ring up to six notes at once, with **Pick**, **Body** and **Spread** to shape them
+- Any voice can be a **Drone** instead: a real LCDrone voice that holds its note under the plucks
+- **Sympathetic strings** tuned to the scale that ring along with whatever plays, a **ping-pong delay** in time with the tempo, and LCDrone's reverb, glitch effects, Wear and Perform pads
 - A generative pattern for every voice:
   - **When it plays**: a Euclidean rhythm (Steps, Hits and Rotate) at a Rate from a whole bar to 1/32, with triplets and a Free mode, plus Chance, Ratchet, Swing and Drift
   - **What it plays**: notes from the shared scale, set by Pitch and Range, chosen by Shape (up, down, up-down, random, wander or chord tones), with Change going from a locked loop to a melody that never repeats
@@ -22,7 +24,7 @@ LCRain is built on [LCDrone](https://github.com/dv8godd/LCDrone) and shares its 
 - Saving every set to a library folder, such as one in iCloud Drive or Dropbox
 - Installing it as an app that works offline
 
-On the main page the knobs are **Sound** (String to Analog), **Chance** and **Change**. The **Rhythm** page has Steps, Hits and Rate for every voice, and the **Notes** page has Pitch, Range and Shape. Select a voice and open **Voice pattern** for all of its pattern settings. The other sounds, the delay and the reverb come next, and the starter scenes are still LCDrone's.
+On the main page the knobs are **Sound** (String to Analog), **Chance** and **Change**. The **Rhythm** page has Steps, Hits and Rate for every voice, and the **Notes** page has Pitch, Range and Shape. Select a voice and open **Voice pattern** for all of its pattern settings. To make a voice a drone, select it, open **Voice sound** and turn **Type** to Drone. The starter scenes are still LCDrone's, and new ones come next.
 
 ## What you need
 
