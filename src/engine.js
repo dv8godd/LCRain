@@ -88,12 +88,12 @@ class Rain extends AudioWorkletProcessor{
   if(m.clk!==undefined){this.ext=m.clk;if(m.clk){const d=m.clk.beat-this.beat;this.beat+=Math.abs(d)>.5?d:d*.3}}
   if(m.reset)this.reset(m.org);
   if(m.stems!=null&&!this.rec)this.setStems(m.stems);
-  if(m.rec===1){this.newRec();this.mlog={b0:this.beat,n:[],t:[],bpm:0};this.dn=new Int16Array(8).fill(-1);this.db=new Float64Array(8)}
+  if(m.rec===1){this.newRec();this.mlog={b0:this.beat,n:[],t:[],bpm:0};this.dnote=new Int16Array(8).fill(-1);this.db=new Float64Array(8)}
   if(m.rec===0&&this.rec){const n=this.rp*2;for(let i=0;i<8;i++)this.droneNote(i,-1);this.port.postMessage({chunk:this.rec.slice(0,n),stems:this.sr_&&this.sr_.map((b,i)=>this.su[i]?b.slice(0,n):null),end:1,mid:this.mlog});this.rec=this.sr_=this.mlog=null}}
  /* ---- the notes as MIDI, logged while recording: [voice, start beat from the start of the take, note, velocity, length in beats] ---- */
  midiOf(lp){return Math.round(69+12*(lp+this.oupT-Math.log2(440)))}
  /* a drone voice's held note: closes the one sounding and starts n (-1 for none) */
- droneNote(i,n){const L=this.mlog;if(!L||n===this.dn[i])return;const b=this.beat-L.b0;if(this.dn[i]>=0)L.n.push([i,this.db[i],this.dn[i],.8,Math.max(.01,b-this.db[i])]);this.dn[i]=n;this.db[i]=b}
+ droneNote(i,n){const L=this.mlog;if(!L||n===this.dnote[i])return;const b=this.beat-L.b0;if(this.dnote[i]>=0)L.n.push([i,this.db[i],this.dnote[i],.8,Math.max(.01,b-this.db[i])]);this.dnote[i]=n;this.db[i]=b}
  newRec(){this.rec=new Float32Array(REC);this.sr_=this.stem?R_(9).map(()=>new Float32Array(REC)):null;this.su=new Uint8Array(9);this.rp=0}
  /* for separate files, each voice gets its own pair of glitch channels (4 to 19), so it breaks up exactly as it does in the mix */
  setStems(on){this.stem=on?1:0;this.gb.length=4;this.go.length=2;if(on){for(let i=0;i<16;i++){this.gb.push(new Float32Array(this.gn));this.go.push(new Float32Array(this.gn))}}}
