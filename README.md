@@ -4,7 +4,7 @@
 
 Music box, kalimba, harp and Berlin-school sequences that never quite repeat. You don't write the notes: you set the rules for when each voice plays, what it plays and how it sounds, then ride them while the piece keeps changing. It runs in your browser, so there's nothing to install before you try it.
 
-### [▶ Open LCRain](https://dv8godd.github.io/LCRain/)
+### [▶ Open LCRain](https://dv8godd.com/lcrain/)
 
 Use Chrome or Edge on a Mac or PC. Press **Start**, allow MIDI, and the first scene fades in.
 

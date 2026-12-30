@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lcrain",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "routes": [{ "pattern": "dv8godd.com/lcrain*", "zone_name": "dv8godd.com" }],
+  // Only the app's own files go on the site: they are copied into dist/ each time it deploys.
+  "build": { "command": "rm -rf dist && mkdir dist && cp -r index.html manifest.webmanifest sw.js icon.svg icon-192.png icon-512.png icon-maskable.png images dist/" },
+  "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": true }
+}
