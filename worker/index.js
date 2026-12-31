@@ -1,4 +1,4 @@
-// Serves LCRain at dv8godd.com/lcrain/. The files are the same ones GitHub Pages serves.
+// Serves LCRain at dv8godd.com/lcrain/. GitHub Pages serves the same files, and there the page sends people here.
 const BASE = '/lcrain';
 
 export default {
